@@ -20,6 +20,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Se
 header{position:sticky;top:0;z-index:5;background:#16181a;color:#fff;display:flex;align-items:center;gap:12px;padding:8px max(3vw,12px);flex-wrap:wrap}
 header svg{width:34px;height:34px;flex:none}
 header .t{font-weight:700;letter-spacing:.5px;margin-right:auto}
+.lnk{background:none;border:0;padding:0;font:inherit;color:var(--acc);text-decoration:underline;cursor:pointer}
+header .t .ver{font-weight:400;font-size:11px;opacity:.7;margin-left:6px;letter-spacing:0}
 header .t small{display:block;font-weight:400;font-size:12px;opacity:.75;letter-spacing:0}
 nav{display:flex;gap:6px;flex-wrap:wrap}
 nav button{background:transparent;color:#fff;border:1px solid #555;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer;min-height:44px}
@@ -79,6 +81,16 @@ table.ln td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-n
 .kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:15px}.kv dt{color:var(--mut)}.kv dd{margin:0}
 @media(max-width:520px){.kv{grid-template-columns:1fr}.kv dd{margin-bottom:6px}}
 .note{font-size:13px;color:var(--mut)}
+.cbw{position:relative;display:flex}
+.cbw input{border-top-right-radius:0;border-bottom-right-radius:0;min-width:0}
+.cbb{flex:0 0 46px;font-size:18px;border:1px solid #b9bdb8;border-left:0;background:#f4f5f3;border-radius:0 8px 8px 0;color:var(--ink);cursor:pointer;padding:0}
+.cbb:active{background:var(--acc2)}
+.cbl{position:absolute;left:0;right:0;top:calc(100% + 2px);z-index:60;max-height:min(300px,50vh);overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;border:1px solid #b9bdb8;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.cbl[hidden]{display:none}
+.cbl div{padding:12px;font-size:16px;color:var(--ink);border-bottom:1px solid #eceeed;cursor:pointer}
+.cbl div:last-child{border-bottom:0}
+.cbl div:hover,.cbl div.on{background:var(--acc2)}
+.cbl .cbx{color:var(--mut);font-size:13px;cursor:default;background:#fafafa}
 .warn{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 10px;font-size:14px}
 .hl{width:30px;height:30px;min-height:0;border-radius:50%;border:1px solid #b9bdb8;background:#fff;color:var(--acc);font-weight:700;cursor:pointer;margin-left:8px;vertical-align:middle;padding:0;text-transform:none}
 .help details{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:8px}
@@ -94,8 +106,9 @@ table.ln td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-n
 .pad{position:fixed;inset:0;background:#000b;z-index:30;display:flex;align-items:center;justify-content:center;padding:10px}
 .padbox{background:#fff;border-radius:14px;padding:14px;width:min(900px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:8px}
 .padbox h3{margin:0;color:var(--ink);text-transform:none;letter-spacing:0;font-size:18px}.padbox p{margin:0;font-size:15px}
-.padwrap{position:relative;height:min(48vh,320px);min-height:170px;border:2px dashed #b9bdb8;border-radius:10px;background:#fafafa;touch-action:none}
-.padwrap canvas{position:absolute;inset:0;touch-action:none;cursor:crosshair}
+.padwrap{position:relative;height:min(48vh,320px);min-height:170px;border:2px dashed #b9bdb8;border-radius:10px;background:#fafafa;touch-action:none;overflow:hidden;user-select:none;-webkit-user-select:none}
+.padwrap canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+body.padopen{overflow:hidden;overscroll-behavior:none}
 .padline{position:absolute;left:6%;right:6%;bottom:24%;border-top:1px solid #999;font-size:12px;color:#888;padding-top:2px;pointer-events:none}
 .sigrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
 .sigimg{height:64px;max-width:240px;background:#fafafa;border:1px solid var(--line);border-radius:8px;object-fit:contain;padding:2px}
@@ -110,7 +123,7 @@ dialog::backdrop{background:#0007}
 <body>
 <header>
   <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="none" stroke="#fff" stroke-width="7"/><polyline points="12,52 32,52 40,30 50,74 60,40 66,52 88,52" fill="none" stroke="#7cc2a8" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/></svg>
-  <div class="t">ELDOMTECS · SAT<small id="fs">Cargando…</small></div>
+  <div class="t">ELDOMTECS · SAT<span class="ver" id="ver"></span><small id="fs">Cargando…</small></div>
   <nav>
     <button data-v="list" class="on">Entradas</button>
     <button data-v="new">+ Nueva entrada</button>
@@ -431,7 +444,7 @@ const fdt=iso=>{const d=new Date(iso);return isNaN(d)?'':pad(d.getDate())+'/'+pa
 /* ---------- vistas ---------- */
 let garDraft=null,view='list',cur=null,q='',fEst='abiertos',helpSec='',rEst='todos',rQ='',rMes='';
 function go(v,id){view=v;cur=id||null;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v||(v==='edit'&&b.dataset.v==='new'&&!id)));render();scrollTo(0,0)}
-function render(){
+function render(){{const vr=document.getElementById("ver");if(vr&&!vr.textContent)vr.textContent=APP_VER}
   const m=$('#main');
   if(view==='list')m.innerHTML=vList();
   else if(view==='new'||view==='edit')m.innerHTML=vForm(view==='edit'?DB.items.find(i=>i.id===cur):null);
@@ -459,11 +472,68 @@ function vList(){
     <span class="st ${e}">${ESTN[e]}</span></div>`}).join(''):`<div class="empty">${DB.items.length?'Ninguna entrada coincide con la búsqueda.':'Aún no hay entradas. Pulsa «+ Nueva entrada» para registrar el primer aparato.'}</div>`}</div>`;
 }
 
+/* ---------- desplegables con texto libre (tipo → marca → modelo) ---------- */
+const CAT_TIPOS=['Thermomix','Cafetera superautomática','Cafetera de brazo','Placa electrónica','Lavadora','Secadora','Frigorífico','Lavaplatos'];
+const CAF_MARCAS=['Saeco','Philips','Jura',"De'Longhi"];
+const CAT_MARCAS={tm:['Thermomix'],sa:CAF_MARCAS,br:CAF_MARCAS,caf:CAF_MARCAS,pl:['Toshiba','Mitsubishi','General','Fujitsu','Carrier','Genérico']};
+const CAT_MOD={
+  tm:{thermomix:['TM21','TM31','TM5','TM6','TM7']},
+  sa:{
+    saeco:['Xelsis','Xelsis Suprema','GranAroma','PicoBaristo','Incanto','Minuto','Moltio','Lirika','Royal','Aulika','GranBaristo','Magic','Odea'],
+    philips:['Serie 1200','Serie 2200','Serie 2300','Serie 3200','Serie 4300','Serie 5400 LatteGo','Serie 8000'],
+    jura:['E4','E6','E8','ENA 4','ENA 8','ENA Micro','S8','J8','Z6','Z10','Giga 6','Giga X8','WE8','Impressa'],
+    delonghi:['Magnifica S','Magnifica Evo','Magnifica Plus','Magnifica Duo','Dinamica','Dinamica Plus','Eletta Explore','Eletta Ultra','PrimaDonna Soul','PrimaDonna Class','Maestosa','Rivelia']},
+  br:{
+    saeco:['Poemia','Via Venezia'],
+    philips:['Barista Brew'],
+    delonghi:['Dedica Style','Dedica Arte','Dedica Maestro Plus','Stilosa','La Specialista']}
+};
+const nrm=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const tipoKey=t=>{const n=nrm(t);if(!n)return'';if(n.includes('thermomix'))return'tm';if(n.includes('superauto'))return'sa';if(n.includes('cafetera')&&(n.includes('brazo')||n.includes('espresso')||n.includes('express')))return'br';if(n.includes('cafetera'))return'caf';if(n.includes('placa'))return'pl';return'x'+n};
+const uniq=a=>{const v=new Set,o=[];for(const x of a){const k=nrm(x);if(k&&!v.has(k)){v.add(k);o.push(String(x).trim())}}return o};
+function cbOpts(id){
+  const tk=tipoKey(V('a_tipo')),mk=nrm(V('a_marca')),its=(DB.items||[]).map(i=>i.ap||{});
+  if(id==='a_tipo')return{base:CAT_TIPOS,usados:uniq(its.map(a=>a.tipo))};
+  if(id==='a_marca')return{base:CAT_MARCAS[tk]||[],usados:uniq(its.filter(a=>tipoKey(a.tipo)===tk).map(a=>a.marca))};
+  if(id==='a_modelo'){const cm=tk==='caf'?[...(CAT_MOD.sa[mk]||[]),...(CAT_MOD.br[mk]||[])]:((CAT_MOD[tk]||{})[mk]||[]);
+    return{base:cm,usados:uniq(its.filter(a=>tipoKey(a.tipo)===tk&&nrm(a.marca)===mk).map(a=>a.modelo))}}
+  return{base:[],usados:[]};
+}
+const CB=(id,lab,val,extra='')=>`<label${extra.includes('w2')?' class="w2"':''}>${lab}<span class="cbw"><input id="${id}" data-cb value="${esc(val)}" autocomplete="off" autocapitalize="sentences" spellcheck="false" ${extra.replace('w2','')}><button type="button" class="cbb" data-cbb="${id}" tabindex="-1" aria-label="Ver lista">▾</button><span class="cbl" id="${id}_l" role="listbox" hidden></span></span></label>`;
+function cbShow(id,todo){
+  const inp=$('#'+id),l=$('#'+id+'_l');if(!inp||!l)return;
+  document.querySelectorAll('.cbl').forEach(x=>{if(x!==l)x.hidden=true});
+  const {base,usados}=cbOpts(id),q=nrm(inp.value);
+  const bk=new Set(base.map(nrm));
+  let ops=[...base,...usados.filter(u=>!bk.has(nrm(u)))];
+  if(!todo&&q&&!ops.some(o=>nrm(o)===q))ops=ops.filter(o=>nrm(o).includes(q));
+  if(!ops.length){l.innerHTML=`<div class="cbx">${id==='a_tipo'?'':'Sin lista para este tipo/marca. '}Escriba lo que necesite.</div>`;l.hidden=!todo;return}
+  l.innerHTML=ops.map(o=>`<div role="option" data-cbo="${esc(o)}"${nrm(o)===q?' class="on"':''}>${esc(o)}</div>`).join('');
+  l.hidden=false;
+}
+function cbHide(){document.querySelectorAll('.cbl').forEach(x=>x.hidden=true)}
+let tipoAnt='';
+function cbCascada(id){
+  const md=$('#a_modelo');
+  if(md&&md.value&&(id==='a_tipo'||id==='a_marca')){const todos=Object.values(CAT_MOD).flatMap(o=>Object.values(o).flat()).map(nrm),k=nrm(md.value);
+    if(todos.includes(k)&&!cbOpts('a_modelo').base.some(x=>nrm(x)===k))md.value=''}
+  if(id==='a_tipo'){
+    const tk=tipoKey(V('a_tipo')),m=$('#a_marca');if(!m)return;
+    if(tk===tipoKey(tipoAnt))return;
+    const mk=nrm(m.value),todas=Object.values(CAT_MARCAS).flat().map(nrm);
+    if(tk==='tm'){if(!m.value||todas.includes(mk))m.value='Thermomix'}
+    else if(todas.includes(mk)&&!(CAT_MARCAS[tk]||[]).some(x=>nrm(x)===mk))m.value='';
+    tipoAnt=V('a_tipo');
+    const sel=$('#serie');
+    if(sel&&!sel.disabled){const sr=(tk==='tm'||tk==='sa'||tk==='pl')?'TM':['lavadora','secadora','frigorifico','lavaplatos','lavavajillas'].includes(nrm(V('a_tipo')))?'G':'';
+      if(sr&&sel.value!==sr){sel.value=sr;const s=DB.cfg.ser[sr];$('#o_rev').value=s.rev;revNote()}}
+  }
+}
 const F=(id,lab,val,extra='')=>`<label${extra.includes('w2')?' class="w2"':''}>${lab}<input id="${id}" value="${esc(val)}" ${extra.replace('w2','')}></label>`;
 const C=(id,lab,on)=>`<label class="chk"><input type="checkbox" id="${id}"${on?' checked':''}>${lab}</label>`;
 const S=(id,lab,val,opts)=>`<label>${lab}<select id="${id}">${opts.map(([k,v])=>`<option value="${k}"${k===val?' selected':''}>${v}</option>`).join('')}</select></label>`;
 
-function vForm(it){
+function vForm(it){tipoAnt='';
   const n=!it;
   it=it||garDraft||{serie:'TM',fRec:today(),cli:{},ap:{manip:'nc'},op:{presu:true,piezas:'no',avisos:['wa'],rev:DB.cfg.ser.TM.rev,revPago:'efectivo',fPrevPresu:addD(today(),5),grande:false}};
   const o=it.op,c=it.cli,a=it.ap;
@@ -482,13 +552,12 @@ function vForm(it){
     ${C('c_hab','Cliente habitual (bonificación siempre)',c.habitual)}
   </div></div>
   <div class="card"><h3>Aparato<button class="hl" data-help="manip" aria-label="Ayuda">?</button></h3><div class="grid">
-    ${F('a_tipo','Tipo de aparato *',a.tipo,'list="tipos"')}${F('a_marca','Marca',a.marca)}${F('a_modelo','Modelo',a.modelo)}${F('a_nserie','Nº de serie',a.nserie)}
+    ${CB('a_tipo','Tipo de aparato *',a.tipo)}${CB('a_marca','Marca',a.marca)}${CB('a_modelo','Modelo',a.modelo)}${F('a_nserie','Nº de serie',a.nserie)}
     ${F('a_acc','Accesorios entregados',a.acc,'w2')}${F('a_etiq','Nº etiquetas / piezas marcadas',a.etiq)}
     ${S('a_manip','Abierto o manipulado antes',a.manip==='si'?'si':'nc',[['nc','No consta'],['si','Sí']])}
     <label class="w2">Estado visible: daños, golpes, faltas<textarea id="a_estado">${esc(a.estado)}</textarea></label>
     <label class="w2">Avería indicada por el cliente / servicio solicitado *<textarea id="a_averia">${esc(a.averia)}</textarea></label>
-  </div>
-  <datalist id="tipos"><option>Thermomix</option><option>Cafetera superautomática</option><option>Cafetera de cápsulas</option><option>Cafetera espresso</option><option>Robot de cocina</option><option>Lavadora</option><option>Frigorífico</option></datalist></div>
+  </div></div>
   <div class="card"><h3>Opciones del cliente<button class="hl" data-help="opciones" aria-label="Ayuda">?</button></h3><div class="grid">
     ${C('o_presu','Solicita presupuesto previo por escrito',o.presu)}
     ${F('o_renuncia','Renuncia al presupuesto: autoriza hasta (€ IVA incl.)',o.renuncia||'','inputmode="decimal" placeholder="vacío = no renuncia"')}
@@ -586,6 +655,12 @@ function totHTML(it){
   const tot=calcA(it).total;
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
+const APP_VER='v13',APP_FECHA='06/12/2026';
+const NOVEDADES=[
+ ['v13','06/12/2026',['Tipo, marca y modelo con listas desplegables que funcionan en el móvil y dejan escribir cualquier cosa.','Thermomix pone la marca sola y ofrece los modelos TM21 a TM7; las cafeteras ofrecen Saeco, Philips, Jura y De\'Longhi con sus modelos; las placas, sus marcas.','El tipo de aparato elige la serie TM o G en las entradas nuevas.','Número de versión en la cabecera, Novedades y Acerca de en la Ayuda.']],
+ ['v12','05/12/2026',['Arreglado el pad de firma en el móvil: ya no se desplaza ni bloquea la app; el botón Atrás lo cierra.']],
+ ['v1–v11','dic. 2026',['Resguardo, presupuestos por WhatsApp y email, etiquetas, sincronización entre 2 móviles y 2 ordenadores, firmas del personal, registro por colores y vuelta en garantía con R.']]
+];
 function vHelp(){
   const c=DB.cfg,tm=c.ser.TM,g=c.ser.G,mx=s=>eur(s.tarifa*(1+c.iva/100)/4);
   const sec=(id,t,b)=>`<details id="h-${id}"><summary>${t}</summary><div class="b">${b}</div></details>`;
@@ -603,6 +678,7 @@ function vHelp(){
     <p>En «Entradas» ves por defecto lo que sigue en el taller. Usa el buscador (nº, nombre, teléfono, modelo) y el filtro de estado.</p>`)}
   ${sec('entrada','Nueva entrada y numeración',`<ul>
     <li><b>Serie TM</b> para ${esc(tm.nombre)}; <b>serie G</b> para el resto (lavadoras, frigoríficos, lavavajillas, secadoras…). Cada serie lleva su propio contador y empieza de nuevo cada año.</li>
+    <li><b>Tipo, marca y modelo:</b> pulsa la flecha ▾ para ver la lista o empieza a escribir para filtrarla. Si no está en la lista, escríbelo tal cual: se guarda igual y la próxima vez aparece como sugerencia. Al elegir <i>Thermomix</i> la marca se pone sola y el modelo ofrece TM21…TM7; con una cafetera salen Saeco, Philips, Jura y De'Longhi con sus modelos más comunes; con una placa electrónica, las marcas de aire acondicionado. El tipo también elige la serie (TM o G) en las entradas nuevas; puedes cambiarla a mano.</li>
     <li><b>Recibido por:</b> en los móviles se rellena solo con su dueño; en los ordenadores elige la persona. Su nombre y firma salen en el resguardo.</li>
     <li><b>Cliente habitual:</b> márcalo en sus datos y la bonificación del presupuesto se le aplica siempre.</li>
     <li>Son obligatorios el nombre, el teléfono, el tipo de aparato y la avería.</li>
@@ -720,6 +796,10 @@ function vHelp(){
     <li>Precios al público siempre con IVA incluido. Hojas de reclamaciones y su cartel, obligatorios.</li>
     <li>Protección de datos: la información para clientes está en <a href="privacidad.html" target="_blank" rel="noopener">esta página</a>. Si un cliente la pide, enséñasela o imprímela.</li></ul>
     <p class="note">Real Decreto 58/1988 y normativa de consumo. No sustituye al consejo de un abogado.</p>`)}
+  ${sec('novedades','Novedades · versión '+APP_VER,NOVEDADES.map(([v,f,l])=>`<p style="margin:10px 0 4px"><b>${v}</b> · ${f}</p><ul style="margin-top:0">${l.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`).join('')+`<p class="note">Si un móvil o un ordenador muestra una versión más antigua en la cabecera, cierra la app del todo y vuelve a abrirla.</p>`)}
+  ${sec('acerca','Acerca de',`<p><b>ELDOMTECS SAT</b> · versión ${APP_VER} (${APP_FECHA})</p>
+    <p>Idea, diseño y pruebas: <b>Mitko</b> (ELDOMTECS, S.L.).<br>Desarrollo con la ayuda de Claude (Anthropic).</p>
+    <p class="note">Aplicación de uso interno del taller de ELDOMTECS, S.L.</p>`)}
   </div>`;
 }
 /* registro interno por colores */
@@ -817,6 +897,7 @@ function vCfg(){
     ${F('t_w','Largo de la etiqueta (mm)',c.etq?.w??54,'inputmode="decimal"')}${F('t_h','Alto de la etiqueta (mm)',c.etq?.h??17,'inputmode="decimal"')}</div>
     <p class="note">Brother QL-800 con rollo DK-11204: 54 × 17 mm. Con rollo DK-11209: 62 × 29 mm.</p></div>
   <button class="btn p" data-act="cfgGuardar">Guardar ajustes</button>
+  <p class="note" style="margin-top:14px">ELDOMTECS SAT · versión ${APP_VER} (${APP_FECHA}) · <button type="button" class="lnk" data-help="novedades">Novedades</button> · <button type="button" class="lnk" data-help="acerca">Acerca de</button></p>
   <p class="note" style="margin-top:18px">📄 <a href="privacidad.html" target="_blank" rel="noopener">Información de protección de datos para clientes</a>: se puede enseñar al cliente o imprimir para el mostrador.</p>`;
 }
 
@@ -1061,30 +1142,50 @@ function abrirMail(mail,asunto,txt){if(!mail){toast('El cliente no tiene email')
 /* firma con el dedo */
 function abrirPad(titulo,texto){return new Promise(ok=>{
   const o=document.createElement('div');o.className='pad';
-  o.innerHTML=`<div class="padbox" role="dialog" aria-label="${esc(titulo)}"><h3>${esc(titulo)}</h3><p>${esc(texto)}</p>
+  o.innerHTML=`<div class="padbox" role="dialog" aria-modal="true" aria-label="${esc(titulo)}"><h3>${esc(titulo)}</h3><p>${esc(texto)}</p>
     <div class="padwrap"><canvas aria-label="Zona de firma"></canvas><span class="padline">Firme aquí</span></div>
     <div class="bar"><button class="btn" data-p="clr">Borrar</button><span class="sp"></span><button class="btn" data-p="no">Cancelar</button><button class="btn p" data-p="ok">Guardar firma</button></div></div>`;
-  document.body.appendChild(o);
-  const cv=o.querySelector('canvas'),wrap=o.querySelector('.padwrap'),dpr=Math.max(1,window.devicePixelRatio||1);
-  let ctx,ink=false,last=null,box=null;
-  const size=()=>{const w=wrap.clientWidth,h=wrap.clientHeight;cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.lineCap='round';c.lineJoin='round';c.strokeStyle='#111';c.fillStyle='#111';c.lineWidth=2.6;ink=false;box=null;return c};
-  ctx=size();
-  const pt=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
-  const grow=p=>{box=box?{x0:Math.min(box.x0,p.x),y0:Math.min(box.y0,p.y),x1:Math.max(box.x1,p.x),y1:Math.max(box.y1,p.y)}:{x0:p.x,y0:p.y,x1:p.x,y1:p.y}};
-  cv.addEventListener('pointerdown',e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(x){}last=pt(e);grow(last);ctx.beginPath();ctx.arc(last.x,last.y,1.3,0,7);ctx.fill();ink=true});
-  cv.addEventListener('pointermove',e=>{if(!last)return;e.preventDefault();const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];for(const ev of(evs.length?evs:[e])){const p=pt(ev);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();last=p;grow(p)}});
-  const up=()=>{last=null};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('pointerleave',up);
-  const rs=()=>{if(!ink)ctx=size()};addEventListener('resize',rs);
-  const done=v=>{removeEventListener('resize',rs);o.remove();ok(v)};
+  document.body.appendChild(o);document.body.classList.add('padopen');
+  const cv=o.querySelector('canvas'),wrap=o.querySelector('.padwrap');
+  let W=0,H=0,dpr=1,ctx=null,strokes=[],cur=null,pid=null;
+  // los trazos se guardan en coordenadas 0..1 del recuadro: así se redibujan bien si cambia el tamaño
+  const setup=()=>{
+    const r=wrap.getBoundingClientRect();W=Math.max(1,r.width);H=Math.max(1,r.height);dpr=Math.min(3,Math.max(1,window.devicePixelRatio||1));
+    cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+    ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#111';ctx.fillStyle='#111';ctx.lineWidth=2.6;
+    redraw();
+  };
+  const seg=(a,b)=>{ctx.beginPath();ctx.moveTo(a.x*W,a.y*H);ctx.lineTo(b.x*W,b.y*H);ctx.stroke()};
+  const dot=a=>{ctx.beginPath();ctx.arc(a.x*W,a.y*H,1.3,0,7);ctx.fill()};
+  const redraw=()=>{ctx.clearRect(0,0,W,H);for(const st of strokes){dot(st[0]);for(let k=1;k<st.length;k++)seg(st[k-1],st[k])}};
+  const pt=e=>{const r=cv.getBoundingClientRect();return{x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))}};
+  cv.addEventListener('pointerdown',e=>{if(pid!==null)return;e.preventDefault();pid=e.pointerId;try{cv.setPointerCapture(pid)}catch(x){}cur=[pt(e)];strokes.push(cur);dot(cur[0])});
+  cv.addEventListener('pointermove',e=>{if(e.pointerId!==pid||!cur)return;e.preventDefault();
+    const evs=(e.getCoalescedEvents&&e.getCoalescedEvents())||[];for(const ev of(evs.length?evs:[e])){const p=pt(ev);seg(cur[cur.length-1],p);cur.push(p)}});
+  const up=e=>{if(e.pointerId!==pid)return;pid=null;cur=null};
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('lostpointercapture',up);
+  const ro=new ResizeObserver(()=>setup());ro.observe(wrap);
+  const key=e=>{if(e.key==='Escape')done(null)};document.addEventListener('keydown',key);
+  history.pushState({pad:1},'');const back=()=>done(null,true);addEventListener('popstate',back);
+  let fin=false;
+  function done(v,fromBack){if(fin)return;fin=true;ro.disconnect();document.removeEventListener('keydown',key);removeEventListener('popstate',back);
+    if(!fromBack&&history.state&&history.state.pad)history.back();
+    document.body.classList.remove('padopen');o.remove();ok(v)}
   o.addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;
-    if(b.dataset.p==='clr'){ctx=size();return}
+    if(b.dataset.p==='clr'){strokes=[];cur=null;pid=null;redraw();return}
     if(b.dataset.p==='no'){done(null);return}
-    if(!ink||!box){toast('Falta la firma');return}
-    const W=cv.width/dpr,H=cv.height/dpr,m=10,x0=Math.max(0,box.x0-m),y0=Math.max(0,box.y0-m),w=Math.min(W,box.x1+m)-x0,h=Math.min(H,box.y1+m)-y0;
-    const sc=Math.min(2,600/w,220/h),out=document.createElement('canvas');out.width=Math.max(1,Math.round(w*sc));out.height=Math.max(1,Math.round(h*sc));
-    out.getContext('2d').drawImage(cv,x0*dpr,y0*dpr,w*dpr,h*dpr,0,0,out.width,out.height);
+    const pts=strokes.flat();
+    if(pts.length<3){toast('Falta la firma');return}
+    // recorte a la zona firmada y exportación a PNG de como máximo 600×220
+    let x0=1,y0=1,x1=0,y1=0;for(const p of pts){x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)}
+    const m=10,bx=Math.max(0,x0*W-m),by=Math.max(0,y0*H-m),bw=Math.min(W,x1*W+m)-bx,bh=Math.min(H,y1*H+m)-by;
+    const sc=Math.min(2,600/bw,220/bh),out=document.createElement('canvas');out.width=Math.max(1,Math.round(bw*sc));out.height=Math.max(1,Math.round(bh*sc));
+    const c=out.getContext('2d');c.lineCap='round';c.lineJoin='round';c.strokeStyle='#111';c.fillStyle='#111';c.lineWidth=2.6*sc;
+    const X=p=>(p.x*W-bx)*sc,Y=p=>(p.y*H-by)*sc;
+    for(const st of strokes){c.beginPath();c.arc(X(st[0]),Y(st[0]),1.3*sc,0,7);c.fill();c.beginPath();c.moveTo(X(st[0]),Y(st[0]));for(let k=1;k<st.length;k++)c.lineTo(X(st[k]),Y(st[k]));c.stroke()}
     done(out.toDataURL('image/png'));
   });
+  setup();
 })}
 
 /* fotos */
@@ -1092,6 +1193,22 @@ const comprimir=f=>new Promise(ok=>{const r=new FileReader();r.onload=()=>{const
 
 /* ---------- eventos ---------- */
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b){helpSec='';garDraft=null;go(b.dataset.v)}});
+/* desplegables */
+document.addEventListener('focusin',e=>{if(e.target.matches?.('input[data-cb]')){if(e.target.id==='a_tipo'&&!tipoAnt)tipoAnt=e.target.value;cbShow(e.target.id,true)}});
+document.addEventListener('focusout',e=>{if(e.target.matches?.('input[data-cb]'))setTimeout(()=>{const a=document.activeElement;if(!a||!a.closest?.('.cbw'))cbHide()},200)});
+document.addEventListener('input',e=>{if(e.target.matches?.('input[data-cb]')){cbShow(e.target.id,false);cbCascada(e.target.id)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')cbHide();if(e.key==='Enter'&&e.target.matches?.('input[data-cb]')){e.preventDefault();cbHide()}});
+document.addEventListener('mousedown',e=>{if(e.target.closest('.cbl,.cbb'))e.preventDefault()});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-cbb]');
+  if(b){e.preventDefault();const id=b.dataset.cbb,l=$('#'+id+'_l');if(id==='a_tipo'&&!tipoAnt)tipoAnt=V('a_tipo');if(l&&!l.hidden)cbHide();else cbShow(id,true);return}
+  const o=e.target.closest('[data-cbo]');
+  if(o){e.preventDefault();const l=o.closest('.cbl'),id=l.id.slice(0,-2),inp=$('#'+id);if(id==='a_tipo'&&!tipoAnt)tipoAnt=inp.value;inp.value=o.dataset.cbo;cbHide();cbCascada(id);
+    const sig={a_tipo:'a_marca',a_marca:'a_modelo'}[id];
+    if(sig){const nx=$('#'+sig);if(nx&&!nx.value&&cbOpts(sig).base.length)setTimeout(()=>cbShow(sig,true),30)}
+    return}
+  if(e.target.closest('.cbx'))e.preventDefault();else if(!e.target.closest('.cbw'))cbHide();
+});
 document.addEventListener('input',e=>{
   if(e.target.id==='rq'){rQ=e.target.value;const p=e.target.selectionStart;render();const n=$('#rq');n.focus();n.setSelectionRange(p,p)}
   if(e.target.id==='q'){q=e.target.value;const p=e.target.selectionStart;render();const n=$('#q');n.focus();n.setSelectionRange(p,p)}

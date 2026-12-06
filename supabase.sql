@@ -69,5 +69,11 @@ create policy sat_config_auth   on sat_config   for all to authenticated using (
 create policy sat_counters_auth on sat_counters for all to authenticated using (true) with check (true);
 create policy sat_fotos_auth    on sat_fotos    for all to authenticated using (true) with check (true);
 
+-- Permisos explícitos (necesarios si el proyecto se creó sin «Grant API access to new tables automatically»).
+-- Solo los usuarios con sesión iniciada; los visitantes anónimos no tienen acceso.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on sat_items, sat_config, sat_counters, sat_fotos to authenticated;
+revoke all on sat_items, sat_config, sat_counters, sat_fotos from anon;
+
 revoke all on function sat_next_code(text) from anon, public;
 grant execute on function sat_next_code(text) to authenticated;
