@@ -81,6 +81,12 @@ table.ln td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-n
 .kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:15px}.kv dt{color:var(--mut)}.kv dd{margin:0}
 @media(max-width:520px){.kv{grid-template-columns:1fr}.kv dd{margin-bottom:6px}}
 .note{font-size:13px;color:var(--mut)}
+.warnc{background:var(--warnbg);border-color:#e3b3ae}.ambc{background:var(--ambbg);border-color:#f0d9a8}
+.pz{display:inline-block;font-size:12px;font-weight:600;border-radius:6px;padding:1px 6px;margin-left:4px}
+.pz.pronto{background:var(--ambbg);color:var(--amb)}.pz.vencido{background:var(--warnbg);color:var(--warn)}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.res div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.res b{display:block;font-size:20px}.res span{font-size:12px;color:var(--mut)}
 .cbw{position:relative;display:flex}
 .cbw input{border-top-right-radius:0;border-bottom-right-radius:0;min-width:0}
 .cbb{flex:0 0 46px;font-size:18px;border:1px solid #b9bdb8;border-left:0;background:#f4f5f3;border-radius:0 8px 8px 0;color:var(--ink);cursor:pointer;padding:0}
@@ -456,6 +462,76 @@ function render(){{const vr=document.getElementById("ver");if(vr&&!vr.textConten
   m.style.maxWidth=view==='reg'?'1500px':'';
 }
 
+/* ---------- plazo legal del presupuesto (5 días hábiles) ---------- */
+function pascua(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;return new Date(y,mo-1,da)}
+const festCache={},FEST_DEF='19/03, 24/06, 22/01',festLoc=()=>DB.cfg.festivos??FEST_DEF;
+function festivos(y){if(festCache[y])return festCache[y];
+  const f=new Set(['01-01','01-06','05-01','08-15','10-09','10-12','11-01','12-06','12-08','12-25'].map(x=>y+'-'+x));
+  const ps=pascua(y),ds=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  const vs=new Date(ps);vs.setDate(ps.getDate()-2);f.add(ds(vs));const lp=new Date(ps);lp.setDate(ps.getDate()+1);f.add(ds(lp));
+  for(const x of festLoc().split(/[\s,;]+/)){const m=x.match(/^(\d{1,2})\/(\d{1,2})$/);if(m)f.add(y+'-'+pad(+m[2])+'-'+pad(+m[1]))}
+  return festCache[y]=f}
+const habil=s=>{const d=pd(s),w=d.getDay();return w>0&&w<6&&!festivos(d.getFullYear()).has(s)};
+function habilesEntre(a,b){let n=0,d=a;while(d<b){d=addD(d,1);if(habil(d))n++}return n}
+function plazoPresu(it){ // null: no aplica · {usados, nivel:'ok'|'pronto'|'vencido'}
+  if(!it.op?.presu||it.garantia||it.fEntrega||it.fAviso)return null;
+  if((it.presu?.envios||[]).length||it.acept?.estado==='si'||it.acept?.estado==='no')return null;
+  const u=habilesEntre(it.fRec||today(),today());
+  return{usados:u,nivel:u>=5?'vencido':u>=3?'pronto':'ok'};
+}
+const plazoTxt=p=>p.nivel==='vencido'?'Presupuesto: plazo legal superado ('+p.usados+' días hábiles)':'Presupuesto: '+p.usados+' de 5 días hábiles';
+/* ---------- copias de seguridad ---------- */
+let copiaDir=null,copiando=false;
+const copiaDias=()=>{const u=DB.cfg.ultimaCopia;return u?diffD(u,today()):null};
+const copiaAqui=()=>!SB||('showDirectoryPicker' in window);
+async function copiaFotos(){
+  if(!SB)return null;
+  const out=[];for(let i=0;;i+=40){const{data,error}=await SB.from('sat_fotos').select('item_id,data,created_at').order('created_at',{ascending:true}).range(i,i+39);if(error)throw error;out.push(...data);if(data.length<40)break}
+  return out;
+}
+async function hacerCopia(manual){
+  if(copiando)return;copiando=true;
+  try{
+    if(manual)toast('Preparando la copia…');
+    const fotos=await copiaFotos();
+    const d=structuredClone(DB);d.cfg.ultimaCopia=today();if(fotos)d.fotosNube=fotos;
+    const txt=JSON.stringify(d),name='eldomtecs-sat-copia-'+today()+'.json';
+    let ok=false;
+    if(copiaDir){
+      let pm=await copiaDir.queryPermission({mode:'readwrite'});
+      if(pm!=='granted'&&manual)pm=await copiaDir.requestPermission({mode:'readwrite'});
+      if(pm==='granted'){
+        const fh=await copiaDir.getFileHandle(name,{create:true}),w=await fh.createWritable();await w.write(txt);await w.close();ok=true;
+        const viejas=[];for await(const [n] of copiaDir.entries())if(/^eldomtecs-sat-copia-\d{4}-\d\d-\d\d\.json$/.test(n))viejas.push(n);
+        viejas.sort();for(const n of viejas.slice(0,-(num(DB.cfg.copiasGuardar)||8)))try{await copiaDir.removeEntry(n)}catch(e){}
+      }else if(!manual){copiando=false;return false}
+    }
+    if(!ok){const b=new Blob([txt],{type:'application/json'}),l=document.createElement('a');l.href=URL.createObjectURL(b);l.download=name;document.body.appendChild(l);l.click();l.remove()}
+    DB.cfg.ultimaCopia=today();if(SB)st().cfgDirty=true;await save();
+    toast(ok?'Copia guardada en la carpeta «'+copiaDir.name+'»'+(fotos?' ('+fotos.length+' fotos)':''):'Copia descargada'+(fotos?' ('+fotos.length+' fotos)':''));
+    render();return true;
+  }catch(e){console.log(e);toast('No se pudo hacer la copia: '+(e.message||e));return false}
+  finally{copiando=false}
+}
+async function copiaAuto(){
+  try{copiaDir=(await idbGet('copiaDir'))||null}catch(e){}
+  if(!copiaDir)return;if(SB)try{await sync()}catch(e){}
+  const d=copiaDias();
+  if(d===null||d>=7)await hacerCopia(false);
+}
+function avisoCopia(){
+  if(!copiaAqui())return'';const d=copiaDias();if(d!==null&&d<7)return'';
+  return `<div class="card warnc"><b>⚠ ${d===null?'Aún no hay ninguna copia de seguridad completa.':'La última copia de seguridad es de hace '+d+' días.'}</b>
+    <div class="note" style="margin:4px 0 8px">${copiaDir?'Pulsa el botón para guardarla en la carpeta «'+esc(copiaDir.name)+'».':'Se descargará un archivo con todas las entradas'+(SB?' y fotos':'')+'. En Ajustes puedes elegir una carpeta para que se haga sola cada semana.'}</div>
+    <button class="btn p" data-act="copiaYa">💾 Hacer copia ahora</button></div>`;
+}
+function avisoPlazos(){
+  const L=DB.items.map(i=>[i,plazoPresu(i)]).filter(([,p])=>p&&p.nivel!=='ok');if(!L.length)return'';
+  const v=L.filter(([,p])=>p.nivel==='vencido').length;
+  return `<div class="card ${v?'warnc':'ambc'}"><b>${v?'⛔ '+v+' presupuesto'+(v>1?'s':'')+' fuera del plazo legal de 5 días hábiles':'⏳ Presupuestos que vencen pronto'}</b>
+    <div class="note" style="margin-top:4px">${L.map(([i,p])=>`<a href="#" data-goto="${i.id}">${esc(i.code)}</a> (${p.usados} d.)`).join(' · ')}</div></div>`;
+}
+const apTxt=a=>[a.tipo,nrm(a.marca)===nrm(a.tipo)?'':a.marca,a.modelo].filter(Boolean).join(' ');
 function vList(){
   const qq=q.trim().toLowerCase();
   let L=DB.items.slice().sort((a,b)=>(b.fRec+b.code).localeCompare(a.fRec+a.code));
@@ -466,9 +542,10 @@ function vList(){
   return `<h2>Entradas en taller<button class="hl" data-help="diario" aria-label="Ayuda">?</button></h2>
   <div class="bar card"><input id="q" placeholder="Buscar nº, cliente, teléfono, aparato…" value="${esc(q)}" style="flex:2 1 240px">
   <select id="fe" style="flex:1 1 180px">${opts}</select><button class="btn p" data-act="nueva">+ Nueva entrada</button></div>
+  ${avisoCopia()}${avisoPlazos()}
   <div class="list">${L.length?L.map(i=>{const e=estado(i),a=almacenaje(i);
     return `<div class="it" data-open="${i.id}" style="border-left-color:${REGC[regEstado(i)]}"><div class="c">${esc(i.code)}<small>${fd(i.fRec)}</small></div>
-    <div class="m"><b>${esc(i.cli.nombre)||'—'}</b> · ${esc(i.cli.tel)}<small>${esc([i.ap.tipo,i.ap.marca,i.ap.modelo].filter(Boolean).join(' '))}${i.presu?.fecha?' · '+eur(calcA(i).total):''}${i.hist?.length?' · últ.: '+esc(i.hist[i.hist.length-1].u.split(' · ')[0]):''}${a.importe?` · <span class="alm">Almacenaje ${a.dias} días: ${eur(a.importe)}</span>`:''}</small></div>
+    <div class="m">${(p=>p&&p.nivel!=='ok'?`<span class="pz ${p.nivel}" style="margin:0 0 2px">${p.nivel==='vencido'?'⛔ Plazo presupuesto superado':'⏳ Presupuesto: '+p.usados+'/5 días'}</span><br>`:'')(plazoPresu(i))}<b>${esc(i.cli.nombre)||'—'}</b> · ${esc(i.cli.tel)}<small>${esc(apTxt(i.ap))}${i.presu?.fecha?' · '+eur(calcA(i).total):''}${i.hist?.length?' · últ.: '+esc(i.hist[i.hist.length-1].u.split(' · ')[0]):''}${a.importe?` · <span class="alm">Almacenaje ${a.dias} días: ${eur(a.importe)}</span>`:''}</small></div>
     <span class="st ${e}">${ESTN[e]}</span></div>`}).join(''):`<div class="empty">${DB.items.length?'Ninguna entrada coincide con la búsqueda.':'Aún no hay entradas. Pulsa «+ Nueva entrada» para registrar el primer aparato.'}</div>`}</div>`;
 }
 
@@ -590,7 +667,7 @@ function vFicha(it){
   ${!it.garantia&&it.fEntrega?`<div class="bar card"><span>Recogido el <b>${fd(it.fEntrega)}</b> · garantía hasta el <b>${fd(garHasta(it))}</b>${today()>garHasta(it)?' <span class="alm">(vencida)</span>':''}</span><span class="sp"></span><button class="btn" data-act="garNueva">↩ Vuelve en garantía (${esc(siguienteR(it))})</button></div>`:''}
   ${a.importe?`<div class="warn">Almacenaje: ${a.dias} días × ${eur(a.rate)} = <b>${eur(a.importe)}</b> (aviso del ${fd(it.fAviso)}).</div>`:''}
   <div class="card"><dl class="kv">
-    ${dl('Recibido',fd(it.fRec)+(persona(it.recibe)?' · por '+persona(it.recibe).nombre:''))}${dl('Cliente',it.cli.nombre)}${dl('Teléfono',[it.cli.tel,it.cli.tel2].filter(Boolean).join(' · '))}${dl('Email',it.cli.email)}
+    ${dl('Recibido',fd(it.fRec)+(persona(it.recibe)?' · por '+persona(it.recibe).nombre:''))}${(p=>p?dl('Plazo',(p.nivel==='vencido'?'⛔ ':p.nivel==='pronto'?'⏳ ':'')+plazoTxt(p)):'')(plazoPresu(it))}${dl('Cliente',it.cli.nombre)}${dl('Teléfono',[it.cli.tel,it.cli.tel2].filter(Boolean).join(' · '))}${dl('Email',it.cli.email)}
     ${dl('Aparato',[it.ap.tipo,it.ap.marca,it.ap.modelo].filter(Boolean).join(' '))}${dl('Nº de serie',it.ap.nserie)}${dl('Accesorios',it.ap.acc)}
     ${dl('Estado visible',it.ap.estado)}${it.ap.manip==='si'?'<dt>Manipulado</dt><dd><b>Sí, abierto o manipulado antes</b></dd>':''}${dl('Avería indicada',it.ap.averia)}
     ${dl('Revisión',it.op.revPago?eur(num(it.op.rev))+' pagada ('+it.op.revPago+')':'No pagada')}${dl('Renuncia presupuesto',it.op.renuncia?'Autoriza hasta '+eur(num(it.op.renuncia)):'')}
@@ -655,8 +732,9 @@ function totHTML(it){
   const tot=calcA(it).total;
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
-const APP_VER='v13',APP_FECHA='06/12/2026';
+const APP_VER='v14',APP_FECHA='06/12/2026';
 const NOVEDADES=[
+ ['v14','06/12/2026',['Copias de seguridad completas, con fotos: en el ordenador se guardan solas cada semana en la carpeta que elijas; aviso rojo si la última tiene más de 7 días.','Aviso del plazo legal del presupuesto: naranja desde el 3.er día hábil, rojo desde el 5.º, en la lista y en la ficha.','Resumen del mes en Registro: entradas, presupuestos, % aceptados, importe, bonificaciones y aparatos sin recoger.']],
  ['v13','06/12/2026',['Tipo, marca y modelo con listas desplegables que funcionan en el móvil y dejan escribir cualquier cosa.','Thermomix pone la marca sola y ofrece los modelos TM21 a TM7; las cafeteras ofrecen Saeco, Philips, Jura y De\'Longhi con sus modelos; las placas, sus marcas.','El tipo de aparato elige la serie TM o G en las entradas nuevas.','Número de versión en la cabecera, Novedades y Acerca de en la Ayuda.']],
  ['v12','05/12/2026',['Arreglado el pad de firma en el móvil: ya no se desplaza ni bloquea la app; el botón Atrás lo cierra.']],
  ['v1–v11','dic. 2026',['Resguardo, presupuestos por WhatsApp y email, etiquetas, sincronización entre 2 móviles y 2 ordenadores, firmas del personal, registro por colores y vuelta en garantía con R.']]
@@ -704,6 +782,7 @@ function vHelp(){
     <li>Escribe el <b>diagnóstico</b>.</li>
     <li>Añade líneas: <b>+ Mano de obra</b> (se rellena la tarifa; pon las horas, p. ej. 1,5), <b>+ Repuesto</b> (descripción y precio <b>sin IVA</b>), <b>+ Otro</b>.</li>
     <li>Pon la <b>fecha prevista de entrega</b> y pulsa «Guardar presupuesto».</li></ol>
+    <div class="ojo"><b>Plazo legal:</b> si el cliente pide presupuesto, la ley da 5 días hábiles desde la entrada. La app los cuenta (lunes a viernes, sin festivos): a partir del 3.º la entrada sale en naranja ⏳ y desde el 5.º en rojo ⛔, en la lista y en la ficha. El aviso desaparece al enviar el presupuesto, marcarlo «Dado en mano / por teléfono» o anotar la respuesta del cliente. Los festivos locales se ponen en Ajustes → Copias de seguridad.</div>
     <p>La app calcula la base, el IVA, el total y lo que queda por pagar descontando la revisión.</p>
     <p><b>Bonificación del ${tm.bonif} %</b> en la mano de obra (Thermomix, placas y cafeteras superautomáticas): se aplica si el cliente acepta en los <b>${c.bonDias||3} días</b> siguientes a la fecha del presupuesto, o siempre si en su ficha está marcado <b>Cliente habitual</b>. Mientras el cliente no responde, el presupuesto muestra los dos totales: tarifa general y con bonificación hasta la fecha límite. Al registrar la aceptación, la app aplica uno u otro según la fecha.</p>
     <h4>Enviarlo</h4><ul>
@@ -763,7 +842,8 @@ function vHelp(){
     <li><span style="background:var(--r-no);padding:1px 8px;border-radius:6px">Rojo</span> No aceptado.</li>
     <li><span style="background:var(--r-rec);padding:1px 8px;border-radius:6px">Azul</span> Recogido: tiene fecha de entrega.</li></ul>
     <p>Pulsa un color para ver solo esas entradas; filtra por mes o busca por nº, cliente, teléfono o factura. Pulsando una fila se abre su ficha. <b>Imprimir registro</b> saca la tabla en A4 apaisado con los mismos colores (activa «Gráficos de fondo» en la ventana de impresión).</p>
-    <p>En la lista de «Entradas», el borde izquierdo de cada aparato lleva el mismo color.</p>`)}
+    <p>En la lista de «Entradas», el borde izquierdo de cada aparato lleva el mismo color.</p>
+    <h4>Resumen del mes</h4><p>Encima de la tabla: entradas del mes (por serie), presupuestos hechos, % de aceptados, importe aceptado con IVA, cuántos aceptaron a tiempo para la bonificación, aparatos recogidos y avisados sin recoger. Sin mes elegido muestra el mes actual; elige otro en el desplegable de meses.</p>`)}
   ${sec('garantia','Aparato que vuelve en garantía',`<ol>
     <li>Busca la entrada original (por nº, nombre o teléfono) y ábrela. Si está recogida, verás «Recogido el … · garantía hasta el …» (3 meses desde la recogida, que es la fecha de la factura).</li>
     <li>Pulsa <b>↩ Vuelve en garantía</b>. Se abre una entrada nueva con el <b>mismo número y una R</b> (p. ej. TM-2026-0001R; si vuelve otra vez, R2). Se copian cliente y aparato; rellena la avería, los accesorios y el estado. <b>No se cobra revisión.</b> Si la garantía ya ha vencido, la app avisa antes.</li>
@@ -774,12 +854,14 @@ function vHelp(){
   ${sec('historial','Historial de cada entrada',`<p>Al final de la ficha verás qué se hizo, cuándo y desde qué aparato: creación, presupuesto guardado y enviado, aceptación o rechazo, avisos, entrega, fotos, impresiones y cambios de datos. Los más recientes salen arriba.</p>
     <p>En la lista de entradas, «últ.» indica el aparato que hizo el último cambio. El nombre de cada aparato se pone en Ajustes → Sincronización.</p>
     <div class="tip">El historial también sirve como prueba ante una reclamación: por ejemplo, cuándo se envió el presupuesto y cuándo se avisó de que el aparato estaba listo.</div>`)}
-  ${sec('copias','Dónde se guardan los datos y cómo hacer copias',`<ul>
-    <li>Los datos se guardan <b>en este aparato</b>, dentro del navegador. No se suben a internet.</li>
-    <li><b>En Windows (Edge o Chrome):</b> Ajustes → «Crear archivo de datos». Desde entonces cada cambio se guarda solo en ese archivo. Al abrir la app otro día puede pedirte permiso: pulsa en el aviso de la cabecera o en «Guardar en archivo ahora».</li>
-    <li><b>En Android:</b> Ajustes → «Descargar copia» de vez en cuando (la fecha de la última copia sale en la cabecera). Guárdala en Drive o pásala al PC.</li>
-    <li><b>Pasar datos de un aparato a otro:</b> «Descargar copia» en uno y «Restaurar copia» en el otro. Restaurar sustituye todos los datos del aparato de destino.</li></ul>
-    <div class="ojo">Si borras los datos de navegación del navegador, se borran también los de la app. Ten siempre una copia reciente.</div>`)}
+  ${sec('copias','Copias de seguridad',`<ul>
+    <li>Con la nube activa, los datos están en la nube y en cada aparato. Aun así, haz <b>copias completas</b>: si se borra algo por error o la nube falla, la copia lo recupera todo, fotos incluidas.</li>
+    <li><b>En el ordenador del taller:</b> Ajustes → <b>Copias de seguridad</b> → «📁 Elegir carpeta de copias». Mejor una carpeta de OneDrive o Google Drive, o un pendrive. Desde entonces, al abrir la app se guarda sola una copia cada 7 días y se conservan las 8 últimas.</li>
+    <li>Si el navegador pide permiso para la carpeta, sale un aviso rojo en «Entradas»: pulsa «💾 Hacer copia ahora» y acepta.</li>
+    <li>El aviso rojo también sale cuando la última copia tiene más de 7 días. La fecha de la última copia se ve en Ajustes y en todos los aparatos.</li>
+    <li>En el móvil, «Hacer copia ahora» descarga el archivo. No hace falta si ya la hace el ordenador.</li>
+    <li><b>Recuperar una copia:</b> sin la nube, Ajustes → «Restaurar copia». Con la nube, llámame: hay que subirla con cuidado para no pisar datos buenos.</li></ul>
+    <div class="ojo">Las copias llevan datos de clientes: guárdalas solo en sitios vuestros y nunca las subas a GitHub.</div>`)}
   ${sec('ajustes','Ajustes: tarifas y empresa',`<ul>
     <li>Datos de la empresa: salen en resguardos, presupuestos y mensajes.</li>
     <li><b>Personal de ELDOMTECS:</b> nombre y firma de cada persona, y de quién es cada aparato (ver «Nombre y firma de ELDOMTECS»).</li>
@@ -824,7 +906,7 @@ function regFilas(){
 function regCols(i,print){
   const e=regEstado(i),k=i.presu?.fecha?calcA(i):null,ac=i.acept||{};
   const resp=ac.estado==='si'?'Sí '+fd(ac.fecha):ac.estado==='no'?'No '+fd(ac.fecha):'';
-  return [i.code,fd(i.fRec),i.cli.nombre||'',i.cli.tel||'',[i.ap.tipo,i.ap.marca,i.ap.modelo].filter(Boolean).join(' '),k?eur(k.total):'',fd(fDado(i)),resp,fd(i.fAviso),fd(i.fEntrega),i.factura||'',REGN[e]];
+  return [i.code,fd(i.fRec),i.cli.nombre||'',i.cli.tel||'',apTxt(i.ap),k?eur(k.total):'',fd(fDado(i)),resp,fd(i.fAviso),fd(i.fEntrega),i.factura||'',REGN[e]];
 }
 const REGH=['Nº','Entrada','Cliente','Teléfono','Aparato','Presupuesto','Dado','Respuesta','Avisado','Recogido','Factura','Estado'];
 function vReg(){
@@ -838,9 +920,36 @@ function vReg(){
   <div class="bar card"><input id="rq" placeholder="Buscar nº, cliente, teléfono, aparato, factura…" value="${esc(rQ)}" style="flex:2 1 220px">
     <select id="rmes" style="flex:1 1 160px"><option value="">Todos los meses</option>${meses.map(m=>`<option value="${m}"${m===rMes?' selected':''}>${mn(m)}</option>`).join('')}</select>
     <button class="btn" data-act="regPrint">🖨 Imprimir registro</button></div>
+  ${resumenMes()}
   ${L.length?`<div class="scroll"><table class="reg"><thead><tr>${REGH.slice(0,11).map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>
     ${L.map(i=>{const c=regCols(i),bg=REGC[regEstado(i)];return `<tr data-open="${i.id}" title="${esc(c[11])}">${c.slice(0,11).map((v,j)=>`<td style="background:${bg}"${j===5?' class="n"':''}>${esc(v)}</td>`).join('')}</tr>`}).join('')}
   </tbody></table></div>`:'<p class="empty">No hay entradas con ese filtro.</p>'}`;
+}
+function resumenMes(){
+  const m=rMes||today().slice(0,7),[y,mo]=m.split('-');
+  const nom=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][+mo-1]+' '+y;
+  const ent=DB.items.filter(i=>(i.fRec||'').slice(0,7)===m);
+  const dados=DB.items.filter(i=>{const f=(i.presu?.envios||[])[0]?.f||(i.presu?.envios||[])[0]?.fecha||i.presu?.fecha;return f&&String(f).slice(0,7)===m&&garCubre(i)!=='si'});
+  const decid=DB.items.filter(i=>(i.acept?.fecha||'').slice(0,7)===m&&(i.acept.estado==='si'||i.acept.estado==='no')&&garCubre(i)!=='si');
+  const si=decid.filter(i=>i.acept.estado==='si'),no=decid.length-si.length;
+  const conBon=si.filter(i=>bonAplica(i)===true&&!i.cli?.habitual).length,hab=si.filter(i=>i.cli?.habitual).length;
+  const sum=a=>a.reduce((t,i)=>t+calcA(i).total,0);
+  const rec=DB.items.filter(i=>(i.fEntrega||'').slice(0,7)===m);
+  const pendRec=DB.items.filter(i=>i.fAviso&&!i.fEntrega),alm=pendRec.filter(i=>almacenaje(i).importe>0);
+  const gar=ent.filter(i=>i.garantia).length,porSerie=k=>ent.filter(i=>i.serie===k).length;
+  const pct=decid.length?Math.round(si.length*100/decid.length)+' %':'—';
+  const t=(v,l)=>`<div><b>${v}</b><span>${l}</span></div>`;
+  return `<details class="card" open><summary><b>Resumen de ${nom}</b>${rMes?'':' <span class="note">(elige otro mes arriba)</span>'}</summary>
+  <div class="res" style="margin-top:10px">
+    ${t(ent.length,'entradas · TM '+porSerie('TM')+' · G '+porSerie('G')+(gar?' · '+gar+' en garantía':''))}
+    ${t(dados.length,'presupuestos hechos')}
+    ${t(pct,'aceptados ('+si.length+' sí · '+no+' no)')}
+    ${t(eur(sum(si)),'importe aceptado (IVA incl.)')}
+    ${t(conBon+' / '+si.length,'aceptados con bonificación'+(hab?' · '+hab+' habituales':''))}
+    ${t(rec.length,'aparatos recogidos')}
+    ${t(pendRec.length,'avisados sin recoger'+(alm.length?' · '+alm.length+' ya con almacenaje':''))}
+  </div>
+  <p class="note" style="margin-bottom:0">Entradas por fecha de recepción; aceptados y no aceptados por la fecha en que el cliente decidió. «Avisados sin recoger» es el total de hoy.</p></details>`;
 }
 function regDoc(){
   const all=regFilas(),L=rEst==='todos'?all:all.filter(i=>regEstado(i)===rEst),e=DB.cfg.empresa;
@@ -887,6 +996,12 @@ function vCfg(){
     <p class="note">Los datos se guardan en este navegador. Para no perderlos, vincula un archivo en tu disco: en Windows con Edge o Chrome se guarda solo tras cada cambio. Haz también una copia de vez en cuando en un pendrive o en la nube.</p>
     <div class="bar">${'showSaveFilePicker' in window?`<button class="btn p" data-act="fNew">Crear archivo de datos…</button><button class="btn" data-act="fOpen">Abrir archivo existente…</button><button class="btn" data-act="fSave">Guardar en archivo ahora</button>`:'<span class="note">Este navegador no permite vincular archivos: usa la copia.</span>'}
     <button class="btn" data-act="exp">Descargar copia (.json)</button>${SB?'':'<label class="btn">Restaurar copia…<input type="file" id="impin" accept=".json,application/json" hidden></label>'}</div>${SB?'<p class="note">Con la nube activa, «Restaurar copia» está desactivado para no pisar los datos compartidos.</p>':''}</div>
+  <div class="card"><h3>Copias de seguridad<button class="hl" data-help="copias" aria-label="Ayuda">?</button></h3>
+    <p class="note">Última copia completa: <b>${DB.cfg.ultimaCopia?fd(DB.cfg.ultimaCopia)+' (hace '+copiaDias()+' días)':'ninguna'}</b>. La copia incluye todas las entradas, ajustes${SB?' y fotos de la nube':''}.</p>
+    ${'showDirectoryPicker' in window?`<p class="note">Carpeta de copias de este ordenador: <b>${copiaDir?esc(copiaDir.name):'sin elegir'}</b>. Con una carpeta elegida, la app guarda una copia cada 7 días al abrirse y conserva las ${num(DB.cfg.copiasGuardar)||8} últimas. Elige una carpeta sincronizada (OneDrive, Google Drive) o un pendrive.</p>`:'<p class="note">En este aparato la copia se descarga como archivo. Lo mejor es hacerla desde el ordenador del taller.</p>'}
+    <div class="bar"><button class="btn p" data-act="copiaYa">💾 Hacer copia ahora</button>${'showDirectoryPicker' in window?`<button class="btn" data-act="copiaDir">📁 ${copiaDir?'Cambiar carpeta':'Elegir carpeta de copias'}…</button>`:''}</div>
+    <div class="grid" style="margin-top:8px">${F('g_festivos','Festivos locales para el plazo del presupuesto (dd/mm, separados por comas)',festLoc(),'w2')}</div>
+    <p class="note">Ya se cuentan los festivos nacionales fijos, el 9 de octubre, Viernes Santo y Lunes de Pascua. Aquí van los que cambian cada año (San José, San Juan…), los locales de Valencia y vuestros cierres. Revísalos cada enero.</p></div>
   <div class="card"><h3>Empresa</h3><div class="grid">
     ${F('e_nombre','Razón social',e.nombre)}${F('e_cif','CIF',e.cif)}${F('e_dir','Dirección',e.dir)}${F('e_cp','C.P. y población',e.cp)}
     ${F('e_tel','Teléfono',e.tel)}${F('e_tel2','Móvil',e.tel2)}${F('e_email','Email',e.email)}</div></div>
@@ -1231,7 +1346,7 @@ document.addEventListener('change',async e=>{
       FOTOS[it.id]=(FOTOS[it.id]||[]).concat(rows.map(r=>({id:r.id,data:r.data})));
       it.nfotos=(FOTOS[it.id]||[]).length;log(it,rows.length+(rows.length>1?' fotos añadidas':' foto añadida'));await save();render();toast('Fotos guardadas en la nube');return}
     let nf=0;for(const f of t.files){const d=await comprimir(f);if(d){(it.fotos=it.fotos||[]).push(d);nf++}}if(nf)log(it,nf+(nf>1?' fotos añadidas':' foto añadida'));await save();render();toast('Fotos guardadas')}
-  if(t.id==='impin'){const f=t.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!d.items||!d.cfg)throw 0;if(!(await confirmar('¿Sustituir los datos de este equipo por la copia «'+f.name+'» ('+d.items.length+' entradas)?')))return;DB=d;await save();go('list');toast('Copia restaurada')}catch(x){toast('El archivo no es una copia válida')}}
+  if(t.id==='impin'){const f=t.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!d.items||!d.cfg)throw 0;if(!(await confirmar('¿Sustituir los datos de este equipo por la copia «'+f.name+'» ('+d.items.length+' entradas)?')))return;if(d.fotosNube){for(const it of d.items)it.fotos=d.fotosNube.filter(x=>x.item_id===it.id).map(x=>x.data);delete d.fotosNube}DB=d;await save();go('list');toast('Copia restaurada')}catch(x){toast('El archivo no es una copia válida')}}
   if(t.dataset.l!==undefined&&t.dataset.f==='t'){const it=DB.items.find(i=>i.id===cur);leerPresu(it);render()}
 });
 document.addEventListener('input',e=>{
@@ -1331,12 +1446,14 @@ document.addEventListener('click',async e=>{
       if(ok){log(it,'Aviso «listo» enviado por '+(a==='avisoWa'?'WhatsApp':'email'));if(!it.fAviso){it.fAviso=today();toast('Aviso registrado con fecha de hoy')}await save();render()}break}
     case'borrar':if(await confirmar('¿Borrar la entrada '+it.code+'? No se puede deshacer.')){if(SB)st().del.push(it.id);DB.items=DB.items.filter(i=>i.id!==it.id);await save();go('list')}break;
     case'cfgGuardar':{
-      const c=DB.cfg;c.empresa={nombre:V('e_nombre'),cif:V('e_cif'),dir:V('e_dir'),cp:V('e_cp'),tel:V('e_tel'),tel2:V('e_tel2'),email:V('e_email')};
+      const c=DB.cfg;if($('#g_festivos')){c.festivos=V('g_festivos');for(const k in festCache)delete festCache[k]}c.empresa={nombre:V('e_nombre'),cif:V('e_cif'),dir:V('e_dir'),cp:V('e_cp'),tel:V('e_tel'),tel2:V('e_tel2'),email:V('e_email')};
       for(const k of['TM','G']){const s=c.ser[k];s.nombre=V('s_'+k+'_nombre');s.tarifa=num(V('s_'+k+'_tarifa'));s.bonif=num(V('s_'+k+'_bonif'));s.rev=num(V('s_'+k+'_rev'));DB.cont[k].n=Math.max(0,parseInt(V('s_'+k+'_n'))||0)}
       document.querySelectorAll('[data-pn]').forEach(e=>{const p=persona(e.dataset.pn);if(p)p.nombre=e.value.trim()});
       c.etq={w:num(V('t_w'))||54,h:num(V('t_h'))||17};c.iva=num(V('g_iva'));c.alm=num(V('g_alm'));c.almGrande=num(V('g_almG'));c.validez=parseInt(V('g_val'))||30;c.bonDias=parseInt(V('g_bon'))||3;
       if(SB){st().cfgDirty=true;if(cloudOn()){const y=new Date().getFullYear();for(const k of['TM','G'])if(DB.cont[k].year===y)await SB.from('sat_counters').upsert({serie:k,year:y,n:DB.cont[k].n})}}
       await save();render();toast('Ajustes guardados');break}
+    case'copiaYa':await hacerCopia(true);break;
+    case'copiaDir':try{const h=await showDirectoryPicker({id:'sat-copias',mode:'readwrite'});copiaDir=h;try{await idbSet('copiaDir',h)}catch(e){console.log(e)}render();await hacerCopia(true)}catch(x){if(x&&x.name!=='AbortError')toast('No se pudo usar esa carpeta')}break;
     case'exp':{DB.cfg.ultimaCopia=today();await idbSet('db',DB);fsStatus();const b=new Blob([JSON.stringify(DB)],{type:'application/json'});const l=document.createElement('a');l.href=URL.createObjectURL(b);l.download='eldomtecs-sat-copia-'+today()+'.json';document.body.appendChild(l);l.click();l.remove();toast('Copia descargada');break}
     case'fNew':try{fileH=await showSaveFilePicker({suggestedName:'eldomtecs-sat-datos.json',types:[{description:'Datos SAT',accept:{'application/json':['.json']}}]});await idbSet('fileH',fileH);await writeFile(true);toast('Archivo de datos creado')}catch(x){}break;
     case'fOpen':try{const[h]=await showOpenFilePicker({types:[{description:'Datos SAT',accept:{'application/json':['.json']}}]});const d=JSON.parse(await(await h.getFile()).text());if(!d.items||!d.cfg)throw 0;
@@ -1355,7 +1472,7 @@ document.addEventListener('click',async e=>{
 $('#fs').addEventListener('click',()=>{if(dirty&&fileH)writeFile(true)});
 
 window.__t={reg:()=>regDoc(),etq:(id,n)=>etqDoc(DB.items.find(i=>i.id===id),n),resgDoc:id=>resgDoc(DB.items.find(i=>i.id===id)),presuDoc:id=>presuDoc(DB.items.find(i=>i.id===id)),cur:()=>cur};
-load().then(()=>{render()});
+load().then(()=>{render();setTimeout(copiaAuto,1500)});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(e=>console.log(e));
 }
