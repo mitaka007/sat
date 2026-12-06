@@ -630,7 +630,7 @@ function vForm(it){tipoAnt='';
     ${selPersona('recibe','Recibido por (ELDOMTECS)',n?yoValido():(it.recibe||''))}
   </div></div>
   <div class="card"><h3>Cliente<button class="hl" data-help="entrada" aria-label="Ayuda">?</button></h3><div class="grid">
-    ${F('c_nombre','Nombre y apellidos / razón social *',c.nombre,'w2 autocomplete="name"')}${F('c_dni','DNI / NIE / CIF',c.dni)}
+    ${F('c_nombre','Nombre y apellidos / razón social *',c.nombre,'w2 autocomplete="name"')}${F('c_dni','DNI / NIE / CIF',c.dni)}${C('c_prof','Empresa o profesional (necesita factura completa)',c.prof)}
     ${F('c_dom','Domicilio',c.dom,'w2')}${F('c_cp','C.P. y población',c.cp)}
     ${F('c_tel','Teléfono (WhatsApp) *',c.tel,'type="tel"')}${F('c_tel2','Otro teléfono',c.tel2,'type="tel"')}${F('c_email','Email',c.email,'type="email"')}
   </div></div>
@@ -708,7 +708,7 @@ function vFicha(it){
       ${S('ac_medio','Medio de la aceptación',it.acept?.medio||'',[['','—'],['WhatsApp','Respuesta por WhatsApp'],['Email','Respuesta por email'],['Firma','Firma en el taller']])}
       ${F('fAviso','Aviso de «aparato listo»',it.fAviso||'','type="date"')}
       ${F('fEntrega','Fecha de entrega al cliente',it.fEntrega||'','type="date"')}
-      ${F('factura','Nº de factura',it.factura||'')}
+      ${(it.facturas||[]).length?`<label>Nº de factura<input id="factura" value="${esc(it.factura||'')}" readonly></label>`:F('factura','Nº de factura (si se hizo fuera de la app)',it.factura||'')}
     </div>
     <label style="margin-top:10px">Notas internas<textarea id="notas">${esc(it.notas)}</textarea></label>
     <div class="bar" style="margin-top:12px"><button class="btn p" data-act="segGuardar">Guardar seguimiento</button>
@@ -716,6 +716,7 @@ function vFicha(it){
       <span class="sp"></span><button class="btn d" data-act="borrar">Borrar entrada</button></div>
     ${it.fAviso&&!it.fEntrega&&a.faltan!==undefined?`<p class="note">Almacenaje a partir del ${fd(addD(it.fAviso,31))} (${a.faltan} días).</p>`:''}
   </div>
+  ${facCard(it)}
   <div class="card"><h3>Historial<button class="hl" data-help="historial" aria-label="Ayuda">?</button></h3>
     ${(it.hist||[]).length?`<ol class="hist">${(it.hist||[]).slice().reverse().map(h=>{const d=new Date(h.t);return `<li><span>${pad(d.getDate())}/${pad(d.getMonth()+1)} ${pad(d.getHours())}:${pad(d.getMinutes())}</span><b>${esc(h.a)}</b><small>${esc(h.u)}</small></li>`}).join('')}</ol>`:'<p class="note">Sin cambios registrados.</p>'}
   </div>`;
@@ -738,8 +739,9 @@ function totHTML(it){
   const tot=calcA(it).total;
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
-const APP_VER='v16',APP_FECHA='06/12/2026';
+const APP_VER='v17',APP_FECHA='06/12/2026';
 const NOVEDADES=[
+ ['v17','06/12/2026',['Facturas: simplificada o completa según los datos del cliente, el importe (más de 400 €) y si es empresa o profesional. Numeración de la nube sin huecos, rectificativas, PDF y WhatsApp.','Libro de facturas emitidas en Excel y PDF de todas las facturas del periodo para la gestoría (en Registro).','Casilla «Empresa o profesional» en los datos del cliente.']],
  ['v16','06/12/2026',['Fondo de la app con fotos del taller muy difuminadas: la estantería de Thermomix, una TM5 y una TM31.']],
  ['v15','06/12/2026',['Mano de obra única: 60,50 €/h IVA incluido (50 € + IVA) en todos los aparatos. Se suprime la bonificación y el cliente habitual.','Thermomix, placas y cafeteras superautomáticas pasan a línea electrónica (RD 58/1988, art. 3.5): la revisión de 20 € queda dentro del máximo legal. En Ajustes, cada serie tiene su tipo de aparato.','«Piezas no originales» pasa a llamarse «piezas compatibles».']],
  ['v14','06/12/2026',['Copias de seguridad completas, con fotos: en el ordenador se guardan solas cada semana en la carpeta que elijas; aviso rojo si la última tiene más de 7 días.','Aviso del plazo legal del presupuesto: naranja desde el 3.er día hábil, rojo desde el 5.º, en la lista y en la ficha.','Resumen del mes en Registro: entradas, presupuestos, % aceptados, importe, bonificaciones y aparatos sin recoger.']],
@@ -860,6 +862,16 @@ function vHelp(){
   ${sec('historial','Historial de cada entrada',`<p>Al final de la ficha verás qué se hizo, cuándo y desde qué aparato: creación, presupuesto guardado y enviado, aceptación o rechazo, avisos, entrega, fotos, impresiones y cambios de datos. Los más recientes salen arriba.</p>
     <p>En la lista de entradas, «últ.» indica el aparato que hizo el último cambio. El nombre de cada aparato se pone en Ajustes → Sincronización.</p>
     <div class="tip">El historial también sirve como prueba ante una reclamación: por ejemplo, cuándo se envió el presupuesto y cuándo se avisó de que el aparato estaba listo.</div>`)}
+  ${sec('facturas','Facturas',`<ul>
+    <li><b>Dónde:</b> en la ficha de cada entrada, tarjeta «Factura», debajo de Seguimiento. Normalmente al recoger el aparato.</li>
+    <li><b>Qué factura:</b> si el presupuesto está aceptado, sus líneas; si no se aceptó, la revisión. Si hay almacenaje, se puede incluir. Los 20 € de la revisión salen como «pagado a cuenta» y se restan de lo que paga al recoger. Las reparaciones en garantía cubierta no se facturan.</li>
+    <li><b>Simplificada o completa:</b> la app lo decide sola. Completa si el cliente tiene nombre, NIF, domicilio y código postal. Es <b>obligatoria</b> si el cliente es empresa o profesional (márcalo en sus datos o lo detecta por el CIF) o si el total pasa de 400 € con IVA; si faltan datos, no deja emitir hasta completarlos con «Editar datos».</li>
+    <li><b>Numeración:</b> la da la nube, sin huecos ni repetidos aunque facturéis desde varios aparatos: F-2027-0001 (completas), FS-2027-0001 (simplificadas), FR-2027-0001 (rectificativas). Hace falta conexión.</li>
+    <li><b>Una factura emitida no se puede cambiar ni borrar.</b> Si hay un error: «Rectificar…», escribe el motivo y se emite una rectificativa que la anula; después haces la correcta. Las entradas con facturas tampoco se pueden borrar.</li>
+    <li><b>Enviar:</b> «PDF / WhatsApp» abre compartir con el PDF; «Email» manda los datos.</li>
+    <li><b>Gestoría:</b> Registro → «Libro de facturas emitidas»: elige fechas (por defecto, el trimestre) y descarga el libro (se abre con Excel) y un PDF con todas las facturas.</li>
+    <li><b>Desde cuándo:</b> Ajustes → «Facturación con la app desde» (1 de enero de 2027). Antes solo se ve el borrador.</li></ul>
+    <div class="ojo">La app factura según el reglamento de facturación. Verifactu (envío a Hacienda) se exigirá más adelante; antes de esa fecha habrá que adaptar la app o pasar a un programa homologado.</div>`)}
   ${sec('copias','Copias de seguridad',`<ul>
     <li>Con la nube activa, los datos están en la nube y en cada aparato. Aun así, haz <b>copias completas</b>: si se borra algo por error o la nube falla, la copia lo recupera todo, fotos incluidas.</li>
     <li><b>En el ordenador del taller:</b> Ajustes → <b>Copias de seguridad</b> → «📁 Elegir carpeta de copias». Mejor una carpeta de OneDrive o Google Drive, o un pendrive. Desde entonces, al abrir la app se guarda sola una copia cada 7 días y se conservan las 8 últimas.</li>
@@ -927,6 +939,7 @@ function vReg(){
     <select id="rmes" style="flex:1 1 160px"><option value="">Todos los meses</option>${meses.map(m=>`<option value="${m}"${m===rMes?' selected':''}>${mn(m)}</option>`).join('')}</select>
     <button class="btn" data-act="regPrint">🖨 Imprimir registro</button></div>
   ${resumenMes()}
+  ${facLibroCard()}
   ${L.length?`<div class="scroll"><table class="reg"><thead><tr>${REGH.slice(0,11).map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>
     ${L.map(i=>{const c=regCols(i),bg=REGC[regEstado(i)];return `<tr data-open="${i.id}" title="${esc(c[11])}">${c.slice(0,11).map((v,j)=>`<td style="background:${bg}"${j===5?' class="n"':''}>${esc(v)}</td>`).join('')}</tr>`}).join('')}
   </tbody></table></div>`:'<p class="empty">No hay entradas con ese filtro.</p>'}`;
@@ -1011,7 +1024,7 @@ function vCfg(){
     ${F('e_tel','Teléfono',e.tel)}${F('e_tel2','Móvil',e.tel2)}${F('e_email','Email',e.email)}</div></div>
   ${serB('TM')}${serB('G')}
   <div class="card"><h3>General</h3><div class="grid">
-    ${F('g_iva','IVA (%)',c.iva,'inputmode="decimal"')}${F('g_alm','Almacenaje €/día',c.alm,'inputmode="decimal"')}${F('g_almG','Almacenaje aparato grande €/día',c.almGrande,'inputmode="decimal"')}${F('g_val','Validez del presupuesto (días)',c.validez,'inputmode="numeric"')}</div></div>
+    ${F('g_iva','IVA (%)',c.iva,'inputmode="decimal"')}${F('g_alm','Almacenaje €/día',c.alm,'inputmode="decimal"')}${F('g_almG','Almacenaje aparato grande €/día',c.almGrande,'inputmode="decimal"')}${F('g_val','Validez del presupuesto (días)',c.validez,'inputmode="numeric"')}${F('g_facIni','Facturación con la app desde',c.facInicio||'2027-01-01','type="date"')}</div></div>
   <div class="card"><h3>Etiquetas<button class="hl" data-help="etiquetas" aria-label="Ayuda">?</button></h3><div class="grid">
     ${F('t_w','Largo de la etiqueta (mm)',c.etq?.w??54,'inputmode="decimal"')}${F('t_h','Alto de la etiqueta (mm)',c.etq?.h??17,'inputmode="decimal"')}</div>
     <p class="note">Brother QL-800 con rollo DK-11204: 54 × 17 mm. Con rollo DK-11209: 62 × 29 mm.</p></div>
@@ -1037,7 +1050,7 @@ async function guardarEntrada(){
     }else it.code=nextCode(it.serie);
   }
   it.fRec=V('fRec')||today();
-  it.cli={nombre:V('c_nombre'),dni:V('c_dni'),dom:V('c_dom'),cp:V('c_cp'),tel:V('c_tel'),tel2:V('c_tel2'),email:V('c_email'),habitual:false};
+  it.cli={nombre:V('c_nombre'),dni:V('c_dni'),dom:V('c_dom'),cp:V('c_cp'),tel:V('c_tel'),tel2:V('c_tel2'),email:V('c_email'),prof:V('c_prof'),habitual:false};
   it.ap={tipo:V('a_tipo'),marca:V('a_marca'),modelo:V('a_modelo'),nserie:V('a_nserie'),acc:V('a_acc'),etiq:V('a_etiq'),manip:V('a_manip'),estado:V('a_estado'),averia:V('a_averia')};
   it.op={presu:V('o_presu'),renuncia:V('o_renuncia'),usadas:V('o_usadas'),pruebas:V('o_pruebas'),piezas:V('o_piezas')?'si':'no',grande:V('o_grande'),
     avisos:[...document.querySelectorAll('input[name=av]:checked')].map(x=>x.value),rev:V('o_rev'),revPago:V('o_revPago'),fPrevPresu:V('fPrevPresu')};
@@ -1207,6 +1220,138 @@ function presuDoc(it){
   <div class="sig"><div>${(()=>{const pr=persona(p.resp!==undefined?p.resp:it.recibe);return `${pr&&sigOk(pr.firma)?`<img class="sgi" src="${esc(pr.firma.img)}" alt="Firma">`:''}Fecha y firma del responsable de ${esc(e.nombre)}${pr?' · '+esc(pr.nombre)+' · '+fd(p.fecha||today()):''}`})()}</div><div>${sigOk(it.firmaPresu)?`<img class="sgi" src="${esc(it.firmaPresu.img)}" alt="Firma">`:''}Acepto el presupuesto · Fecha y firma del cliente${sigOk(it.firmaPresu)?' · '+fdt(it.firmaPresu.t):''}</div></div>
   </div>`]};
 }
+/* ================= FACTURAS ================= */
+const FAC_LIM=400;
+const facInicio=()=>DB.cfg.facInicio||'2027-01-01';
+const esCIF=n=>/^[ABCDEFGHJNPQRSUVW]/i.test(String(n||'').replace(/[\s.-]/g,''));
+const facActiva=it=>(it.facturas||[]).filter(f=>f.serie!=='FR'&&!f.anulada).slice(-1)[0]||null;
+const facDatosFalta=c=>[['nombre','nombre o razón social'],['dni','DNI / NIF / CIF'],['dom','domicilio'],['cp','código postal y población']].filter(([k])=>!String(c[k]||'').trim()).map(x=>x[1]);
+function facLineas(it,conAlm){
+  const iva=1+DB.cfg.iva/100,L=[];
+  if(garCubre(it)==='si')return L;
+  const ac=it.acept?.estado;
+  if(ac==='si'&&(it.presu?.lineas||[]).length){
+    for(const l of it.presu.lineas){const c=num(l.cant)||0;if(!c||!num(l.precio))continue;
+      L.push({desc:(TIPO[l.t]||'')+(l.desc&&l.desc.trim().toLowerCase()!==(TIPO[l.t]||'').toLowerCase()?': '+l.desc.trim():''),cant:c,ud:l.t==='mo'?'h':'',precio:r2(num(l.precio)),imp:r2(c*num(l.precio))})}
+  }else if(num(it.op.rev)>0&&ac!=='si'){
+    const b=r2(num(it.op.rev)/iva);L.push({desc:'Revisión y elaboración de presupuesto'+(ac==='no'?' (presupuesto no aceptado)':''),cant:1,ud:'',precio:b,imp:b});
+  }
+  const a=almacenaje(it);
+  if(conAlm&&a.importe>0){const b=r2(a.importe/iva);L.push({desc:'Almacenaje: '+a.dias+' días × '+eur(a.rate)+' (IVA incl.)',cant:1,ud:'',precio:b,imp:b})}
+  return L;
+}
+function facCalc(L,cuenta){const base=r2(L.reduce((t,l)=>t+l.imp,0)),iva=r2(base*DB.cfg.iva/100),total=r2(base+iva);return{base,iva,ivaPct:DB.cfg.iva,total,cuenta:r2(cuenta||0),pagar:r2(total-(cuenta||0))}}
+function facTipo(it,total){ // {tipo:'completa'|'simplificada', obliga:true si tiene que ser completa, falta:[...], motivo}
+  const c=it.cli||{},falta=facDatosFalta(c),prof=!!c.prof||esCIF(c.dni);
+  const obliga=prof||total>FAC_LIM;
+  const motivo=prof?'cliente empresa o profesional':total>FAC_LIM?'importe superior a '+FAC_LIM+' € (IVA incluido)':'';
+  if(obliga)return{tipo:'completa',obliga,falta,motivo};
+  return{tipo:falta.length?'simplificada':'completa',obliga:false,falta,motivo:falta.length?'faltan datos del cliente para la completa':'datos del cliente completos'};
+}
+function facBorrador(it,opt={}){
+  const L=facLineas(it,opt.alm!==false),cu=it.op.revPago&&L.length?num(it.op.rev):0,k=facCalc(L,cu),t=facTipo(it,k.total),e=DB.cfg.empresa;
+  return{serie:t.tipo==='completa'?'F':'FS',tipo:t.tipo,num:'',fecha:today(),fOper:opt.fOper||it.fEntrega||today(),pago:opt.pago||'',
+    emisor:{nombre:e.nombre,cif:e.cif,dir:e.dir,cp:e.cp},cliente:{nombre:it.cli.nombre,nif:it.cli.dni,dom:it.cli.dom,cp:it.cli.cp},
+    entrada:it.code,aparato:apTxt(it.ap)+(it.ap.nserie?' · S/N '+it.ap.nserie:''),
+    lineas:L,...k,cuentaTxt:cu?'Pagado a cuenta al dejar el aparato ('+fd(it.fRec)+')':'',_t:t};
+}
+const FAC_TIT={completa:'FACTURA',simplificada:'FACTURA SIMPLIFICADA',rectificativa:'FACTURA RECTIFICATIVA'};
+function facDoc(f,borrador){
+  const e=f.emisor,c=f.cliente,neg=f.tipo==='rectificativa';
+  const rows=f.lineas.map(l=>`<tr><td>${esc(l.desc)}</td><td class="n">${String(l.cant).replace('.',',')}${l.ud?' '+l.ud:''}</td><td class="n">${eur(l.precio)}</td><td class="n">${eur(l.imp)}</td></tr>`).join('');
+  const cli=f.tipo==='simplificada'?`<b>${esc(c.nombre)||'—'}</b>${c.nif?'<br>NIF: '+esc(c.nif):''}`:`<b>${esc(c.nombre)}</b><br>NIF: ${esc(c.nif)}<br>${esc(c.dom)}${c.cp?', '+esc(c.cp):''}`;
+  return{css:PRESU_CSS+`.doc .wm{position:absolute;top:110mm;left:0;right:0;text-align:center;font-size:48pt;color:rgba(180,35,24,.18);transform:rotate(-24deg);font-weight:700;letter-spacing:2mm}.doc .page{position:relative}.doc .pie{margin-top:6mm;font-size:8.5pt;color:#444}`,title:(borrador?'Borrador ':'Factura ')+(f.num||''),
+  pages:[`<div class="page">${borrador?'<div class="wm">BORRADOR · SIN VALIDEZ</div>':''}
+  <div class="hd">${LOGO}<div class="co"><b>${esc(e.nombre)}</b>NIF ${esc(e.cif)}<br>${esc(e.dir)} · ${esc(e.cp)}</div><div class="tt"><h1>${FAC_TIT[f.tipo]}</h1><div>Nº <b>${esc(f.num||'(sin número)')}</b></div><div>Fecha de expedición: ${fd(f.fecha)}</div>${f.fOper&&f.fOper!==f.fecha?`<div>Fecha de la operación: ${fd(f.fOper)}</div>`:''}</div></div>
+  <div class="two"><div class="box"><h2>Cliente</h2>${cli}</div><div class="box"><h2>Referencia</h2>Entrada nº <b>${esc(f.entrada)}</b><br>${esc(f.aparato)}</div></div>
+  ${neg?`<div class="sec"><h2>Rectifica la factura nº ${esc(f.rect.num)} de ${fd(f.rect.fecha)}</h2>Motivo: ${esc(f.rect.motivo)}. Rectificación por diferencias (importes en negativo).</div>`:''}
+  <div class="sec"><table><tr><th>Concepto</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Importe</th></tr>${rows}</table>
+  <table class="totp"><tr><td>Base imponible</td><td class="n">${eur(f.base)}</td></tr><tr><td>IVA ${f.ivaPct} %</td><td class="n">${eur(f.iva)}</td></tr>
+  <tr class="b"><td>TOTAL${f.tipo==='simplificada'?' (IVA incluido)':''}</td><td class="n">${eur(f.total)}</td></tr>
+  ${f.cuenta?`<tr><td>${esc(f.cuentaTxt)}</td><td class="n">−${eur(f.cuenta)}</td></tr><tr class="b"><td>Importe pagado al recoger</td><td class="n">${eur(f.pagar)}</td></tr>`:''}</table></div>
+  ${f.pago?`<p>Forma de pago: <b>${esc(f.pago)}</b></p>`:''}
+  <div class="pie">${neg?'':'Garantía de la reparación: 3 meses desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado.<br>'}${esc(e.nombre)} · NIF ${esc(e.cif)}. Los datos del cliente se tratan según la información de protección de datos del resguardo de depósito.</div>
+  </div>`]};
+}
+function facTexto(f,pdf){
+  const e=f.emisor;
+  return `${e.nombre} · NIF ${e.cif}\n${FAC_TIT[f.tipo]} Nº ${f.num} (${fd(f.fecha)})\nEntrada nº ${f.entrada} · ${f.aparato}\n\nTotal: ${eur(f.total)} (IVA incluido)${f.cuenta?`\nPagado a cuenta: ${eur(f.cuenta)}\nPagado al recoger: ${eur(f.pagar)}`:''}\n\n${pdf?'Le adjuntamos la factura en PDF.':'Si necesita la factura en PDF, pídanosla y se la enviamos.'} Gracias por su confianza.`;
+}
+async function facNumero(serie){
+  if(SB){if(!cloudOn())throw new Error('Inicia sesión en la nube (Ajustes) para numerar la factura');
+    const{data,error}=await SB.rpc('sat_next_code',{p_serie:serie});if(error||!data)throw new Error('Sin conexión con la nube: no se puede numerar la factura. Inténtalo de nuevo.');return data}
+  return nextCode(serie);
+}
+function facCard(it){
+  const fs=it.facturas||[],act=facActiva(it),bor=facBorrador(it,{}),t=bor._t,ini=facInicio(),antes=today()<ini;
+  const lista=fs.map((f,i)=>`<li style="margin:6px 0"><b>${esc(f.num)}</b> · ${FAC_TIT[f.tipo].toLowerCase()} · ${fd(f.fecha)} · <b>${eur(f.total)}</b>${f.anulada?' · <span class="alm">rectificada por '+esc(f.anulada)+'</span>':''}
+    <div class="bar" style="margin-top:4px"><button class="btn" data-fac="${i}" data-fa="print">🖨 Imprimir</button><button class="btn wa" data-fac="${i}" data-fa="share">PDF / WhatsApp</button><button class="btn" data-fac="${i}" data-fa="mail">Email</button>${f.serie!=='FR'&&!f.anulada?`<button class="btn d" data-fac="${i}" data-fa="rect">Rectificar…</button>`:''}</div></li>`).join('');
+  let nueva='';
+  if(!act){
+    if(!bor.lineas.length)nueva=`<p class="note">${garCubre(it)==='si'?'Reparación en garantía cubierta: no se factura.':'Nada que facturar todavía: el presupuesto no está aceptado o no tiene líneas, y no hay revisión cobrada.'}</p>`;
+    else{
+      const bloq=t.obliga&&t.falta.length;
+      nueva=`<div class="grid">${F('fa_fOper','Fecha de la operación (recogida)',it.fEntrega||today(),'type="date"')}${S('fa_pago','Forma de pago','Efectivo',[['Efectivo','Efectivo'],['Tarjeta','Tarjeta'],['Transferencia','Transferencia']])}</div>
+      ${almacenaje(it).importe>0?C('fa_alm','Incluir almacenaje ('+eur(almacenaje(it).importe)+')',true):''}
+      <p style="margin:10px 0 4px">Se hará una <b>${t.tipo==='completa'?'factura completa':'factura simplificada'}</b> de <b>${eur(bor.total)}</b>${bor.cuenta?' (pagado a cuenta '+eur(bor.cuenta)+', a pagar '+eur(bor.pagar)+')':''}. <span class="note">${esc(t.motivo)}</span></p>
+      ${bloq?`<div class="warn">Tiene que ser factura completa (${esc(t.motivo)}) y faltan datos del cliente: <b>${esc(t.falta.join(', '))}</b>. Pulsa «Editar datos» arriba y complétalos.</div>`:''}
+      ${!bloq&&t.tipo==='simplificada'?'<p class="note">Si el cliente pide factura completa, añade su NIF, domicilio y código postal con «Editar datos».</p>':''}
+      ${antes?`<div class="warn">La facturación con la app empieza el <b>${fd(ini)}</b>. Hasta entonces solo puedes ver el borrador.</div>`:''}
+      <div class="bar" style="margin-top:8px"><button class="btn" data-act="facVer">👁 Ver borrador</button>${!antes&&!bloq?'<button class="btn p" data-act="facEmitir">🧾 Emitir factura</button>':''}</div>`;
+    }
+  }
+  return `<div class="card"><h3>Factura<button class="hl" data-help="facturas" aria-label="Ayuda">?</button></h3>
+    ${fs.length?`<ul style="padding-left:18px;margin:0 0 8px">${lista}</ul>`:''}${nueva}</div>`;
+}
+function facLeerOpt(){return{fOper:V('fa_fOper')||today(),pago:V('fa_pago'),alm:$('#fa_alm')?V('fa_alm'):true}}
+async function facEmitir(it){
+  const opt=facLeerOpt(),f=facBorrador(it,opt),t=f._t;delete f._t;
+  if(!f.lineas.length){toast('Nada que facturar');return}
+  if(t.obliga&&t.falta.length){toast('Faltan datos del cliente para la factura completa');return}
+  if(today()<facInicio()){toast('La facturación empieza el '+fd(facInicio()));return}
+  if(facActiva(it)){toast('Esta entrada ya tiene factura');return}
+  if(!(await confirmar(`¿Emitir ${t.tipo==='completa'?'factura completa':'factura simplificada'} de ${eur(f.total)} a ${it.cli.nombre}? Una vez emitida no se puede modificar ni borrar: solo rectificar.`)))return;
+  try{f.num=await facNumero(f.serie)}catch(e){toast(e.message);return}
+  f.emitida=new Date().toISOString();const pr=persona(YO);f.por=pr?pr.nombre:'';
+  (it.facturas=it.facturas||[]).push(f);it.factura=f.num;
+  log(it,'Factura '+f.num+' emitida: '+eur(f.total)+(f.pago?' · '+f.pago:''));
+  await save();render();toast('Factura '+f.num+' emitida');
+}
+async function facRectificar(it,i){
+  const o=it.facturas[i];if(!o||o.anulada||o.serie==='FR')return;
+  const d=$('#dlg');
+  const motivo=await new Promise(ok=>{d.innerHTML=`<p style="margin-top:0"><b>Rectificar la factura ${esc(o.num)}</b></p><p class="note">Se emite una factura rectificativa que anula la original (importes en negativo). Después podrás hacer la factura correcta.</p><label>Motivo<textarea id="rmot" placeholder="Ej.: error en los datos del cliente, importe incorrecto…"></textarea></label><div class="bar" style="justify-content:flex-end;margin-top:8px"><button class="btn" value="">Cancelar</button><button class="btn d" value="ok">Emitir rectificativa</button></div>`;
+    d.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const v=b.value?($('#rmot').value||'').trim():null;if(b.value&&!v){toast('Escribe el motivo');return}d.close();ok(v)};d.showModal()});
+  if(!motivo)return;
+  const f=structuredClone(o);delete f.anulada;delete f.emitida;delete f.por;
+  f.serie='FR';f.tipo='rectificativa';f.fecha=today();f.rect={num:o.num,fecha:o.fecha,motivo};
+  f.lineas=o.lineas.map(l=>({...l,cant:-l.cant,imp:-l.imp}));Object.assign(f,{base:-o.base,iva:-o.iva,total:-o.total,cuenta:0,pagar:-o.total,cuentaTxt:''});
+  try{f.num=await facNumero('FR')}catch(e){toast(e.message);return}
+  f.emitida=new Date().toISOString();const pr=persona(YO);f.por=pr?pr.nombre:'';
+  o.anulada=f.num;it.facturas.push(f);it.factura='';
+  log(it,'Factura '+o.num+' rectificada por '+f.num+' · '+motivo);
+  await save();render();toast('Rectificativa '+f.num+' emitida');
+}
+/* libro de facturas emitidas */
+function facTodas(d,h){const o=[];for(const it of DB.items)for(const f of(it.facturas||[]))if(f.fecha>=d&&f.fecha<=h)o.push(f);return o.sort((a,b)=>(a.fecha+a.num).localeCompare(b.fecha+b.num))}
+function facCSV(L){
+  const n=v=>String(r2(v).toFixed(2)).replace('.',','),q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const H=['Nº factura','Serie','Tipo','Fecha expedición','Fecha operación','Cliente','NIF cliente','Base imponible','Tipo IVA %','Cuota IVA','Total','Pagado a cuenta','Forma de pago','Entrada','Rectifica a','Rectificada por'];
+  const R=L.map(f=>[f.num,f.serie,f.tipo,fd(f.fecha),fd(f.fOper),f.cliente.nombre,f.cliente.nif,n(f.base),f.ivaPct,n(f.iva),n(f.total),n(f.cuenta||0),f.pago,f.entrada,f.rect?.num||'',f.anulada||'']);
+  const tot=['TOTAL','','','','','','',n(L.reduce((t,f)=>t+f.base,0)),'',n(L.reduce((t,f)=>t+f.iva,0)),n(L.reduce((t,f)=>t+f.total,0)),'','','','',''];
+  return '﻿'+[H,...R,tot].map(r=>r.map(q).join(';')).join('\r\n');
+}
+function facLibroCard(){
+  const y=today().slice(0,4),m=+today().slice(5,7),q=Math.floor((m-1)/3);
+  const qd=(yy,qq)=>[yy+'-'+pad(qq*3+1)+'-01',yy+'-'+pad(qq*3+3)+'-'+(qq===0||qq===3?'31':'30')];
+  const [d0,h0]=qd(y,q);
+  const L=facTodas(V('lb_d')||d0,V('lb_h')||h0);
+  return `<div class="card"><h3>Libro de facturas emitidas<button class="hl" data-help="facturas" aria-label="Ayuda">?</button></h3>
+  <div class="grid">${F('lb_d','Desde',d0,'type="date"')}${F('lb_h','Hasta',h0,'type="date"')}</div>
+  <div class="bar" style="margin-top:8px"><button class="btn p" data-act="libroCSV">📒 Descargar libro (Excel)</button><button class="btn" data-act="libroPDF">📄 PDF con todas las facturas</button></div>
+  <p class="note" style="margin-bottom:0">Por defecto, el trimestre actual. El libro se abre con Excel. Mándalo a la gestoría junto con el PDF.</p></div>`;
+}
+function bajar(blob,nombre){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nombre;document.body.appendChild(a);a.click();a.remove()}
 function etqDoc(it,n){
   const w=num(DB.cfg.etq?.w)||54,h=num(DB.cfg.etq?.h)||17,code=it.code;
   const fs=Math.min(h*0.42,w*0.9/(code.length*0.6)).toFixed(2);
@@ -1372,6 +1517,12 @@ document.addEventListener('click',async e=>{
   if(t.dataset.open){go('ficha',t.dataset.open);return}
   const it=cur?DB.items.find(i=>i.id===cur):null;
   if(t.dataset.add){leerPresu(it);const s=ser(it);it.presu.lineas.push({t:t.dataset.add,desc:t.dataset.add==='mo'?'Mano de obra':'',cant:t.dataset.add==='mo'?'1':'1',precio:t.dataset.add==='mo'?String(s.tarifa):''});render();return}
+  if(t.dataset.fac!==undefined&&it){const f=(it.facturas||[])[+t.dataset.fac],fa=t.dataset.fa;if(!f)return;
+    if(fa==='print')imprimir(facDoc(f));
+    if(fa==='share'){if(await compartirPDF(facDoc(f),'Factura '+f.num+'.pdf',facTexto(f,true)))log(it,'Factura '+f.num+' compartida en PDF')}
+    if(fa==='mail'){if(abrirMail(it.cli.email,'Factura '+f.num+' · '+DB.cfg.empresa.nombre,facTexto(f)))log(it,'Factura '+f.num+' enviada por email')}
+    if(fa==='rect')await facRectificar(it,+t.dataset.fac);
+    await save();return}
   if(t.dataset.del!==undefined){leerPresu(it);it.presu.lineas.splice(+t.dataset.del,1);render();return}
   if(t.dataset.pfirma){const p=persona(t.dataset.pfirma);if(!p)return;
     const inp=document.querySelector(`[data-pn="${CSS.escape(p.id)}"]`);if(inp)p.nombre=inp.value.trim();
@@ -1450,12 +1601,21 @@ document.addEventListener('click',async e=>{
     case'avisoWa':case'avisoMail':{
       const ok=a==='avisoWa'?abrirWa(it.cli.tel,avisoTexto(it)):abrirMail(it.cli.email,'Su aparato '+it.code+' está listo',avisoTexto(it));
       if(ok){log(it,'Aviso «listo» enviado por '+(a==='avisoWa'?'WhatsApp':'email'));if(!it.fAviso){it.fAviso=today();toast('Aviso registrado con fecha de hoy')}await save();render()}break}
-    case'borrar':if(await confirmar('¿Borrar la entrada '+it.code+'? No se puede deshacer.')){if(SB)st().del.push(it.id);DB.items=DB.items.filter(i=>i.id!==it.id);await save();go('list')}break;
+    case'facVer':imprimir(facDoc(facBorrador(it,facLeerOpt()),true));break;
+    case'facEmitir':await facEmitir(it);break;
+    case'libroCSV':case'libroPDF':{
+      const d=V('lb_d'),h=V('lb_h');if(!d||!h||d>h){toast('Revisa las fechas');break}
+      const L=facTodas(d,h);if(!L.length){toast('No hay facturas en ese periodo');break}
+      if(a==='libroCSV')bajar(new Blob([facCSV(L)],{type:'text/csv;charset=utf-8'}),'Libro facturas '+d+' a '+h+'.csv');
+      else{toast('Generando PDF de '+L.length+' facturas…');try{bajar(await pdfBlob({css:facDoc(L[0]).css,pages:L.map(f=>facDoc(f).pages[0])}),'Facturas '+d+' a '+h+'.pdf')}catch(e){toast('No se pudo generar el PDF')}}
+      break}
+    case'borrar':if((it.facturas||[]).length){toast('Esta entrada tiene facturas: no se puede borrar (hay que conservarlas)');break}
+      if(await confirmar('¿Borrar la entrada '+it.code+'? No se puede deshacer.')){if(SB)st().del.push(it.id);DB.items=DB.items.filter(i=>i.id!==it.id);await save();go('list')}break;
     case'cfgGuardar':{
       const c=DB.cfg;if($('#g_festivos')){c.festivos=V('g_festivos');for(const k in festCache)delete festCache[k]}c.empresa={nombre:V('e_nombre'),cif:V('e_cif'),dir:V('e_dir'),cp:V('e_cp'),tel:V('e_tel'),tel2:V('e_tel2'),email:V('e_email')};
       for(const k of['TM','G']){const s=c.ser[k];s.nombre=V('s_'+k+'_nombre');s.tarifa=num(V('s_'+k+'_tarifa'));s.bonif=0;s.min=num(V('s_'+k+'_min'))||s.min||15;s.rev=num(V('s_'+k+'_rev'));DB.cont[k].n=Math.max(0,parseInt(V('s_'+k+'_n'))||0)}
       document.querySelectorAll('[data-pn]').forEach(e=>{const p=persona(e.dataset.pn);if(p)p.nombre=e.value.trim()});
-      c.etq={w:num(V('t_w'))||54,h:num(V('t_h'))||17};c.iva=num(V('g_iva'));c.alm=num(V('g_alm'));c.almGrande=num(V('g_almG'));c.validez=parseInt(V('g_val'))||30;
+      c.etq={w:num(V('t_w'))||54,h:num(V('t_h'))||17};c.iva=num(V('g_iva'));c.alm=num(V('g_alm'));c.almGrande=num(V('g_almG'));c.validez=parseInt(V('g_val'))||30;if($('#g_facIni'))c.facInicio=V('g_facIni')||'2027-01-01';
       if(SB){st().cfgDirty=true;if(cloudOn()){const y=new Date().getFullYear();for(const k of['TM','G'])if(DB.cont[k].year===y)await SB.from('sat_counters').upsert({serie:k,year:y,n:DB.cont[k].n})}}
       await save();render();toast('Ajustes guardados');break}
     case'copiaYa':await hacerCopia(true);break;
