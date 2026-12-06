@@ -67,7 +67,7 @@ table.reg tr:hover td{filter:brightness(.96)}
 .it .m small{display:block;color:var(--mut);font-size:13px}
 @media(max-width:600px){.it{grid-template-columns:1fr auto}.it .m{grid-column:1/-1;order:3}}
 .st{font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;white-space:nowrap;background:#eceeed}
-.st.recibido{background:#eceeed}.st.presupuestado{background:var(--ambbg);color:var(--amb)}.st.aceptado{background:var(--acc2);color:var(--acc)}
+.st.pendpre,.st.pendrep{background:#eceeed}.st.reparado{background:#d9f2e4;color:#0b5e3a}.st.presupuestado{background:var(--ambbg);color:var(--amb)}.st.aceptado{background:var(--acc2);color:var(--acc)}
 .st.rechazado{background:var(--warnbg);color:var(--warn)}.st.listo{background:#e4edff;color:#1d4ed8}.st.entregado{background:#16181a;color:#fff}
 .alm{color:var(--warn);font-size:13px;font-weight:600}
 .empty{text-align:center;color:var(--mut);padding:40px 10px}
@@ -86,7 +86,7 @@ table.ln td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-n
 .note{font-size:13px;color:var(--mut)}
 .warnc{background:var(--warnbg);border-color:#e3b3ae}.ambc{background:var(--ambbg);border-color:#f0d9a8}
 .pz{display:inline-block;font-size:12px;font-weight:600;border-radius:6px;padding:1px 6px;margin-left:4px}
-.pz.pronto{background:var(--ambbg);color:var(--amb)}.pz.vencido{background:var(--warnbg);color:var(--warn)}
+.pz.pronto{background:var(--ambbg);color:var(--amb)}.pz.pieza{background:#e4edff;color:#1d4ed8}.pz.vencido{background:var(--warnbg);color:var(--warn)}
 .res{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .res div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .res b{display:block;font-size:20px}.res span{font-size:12px;color:var(--mut)}
@@ -125,6 +125,8 @@ body.padopen{overflow:hidden;overscroll-behavior:none}
 #toast.on{opacity:1}
 #fs{font-size:12px;opacity:.85}
 dialog{border:0;border-radius:14px;padding:18px;max-width:440px;width:92vw}
+dialog.prev{max-width:900px;width:96vw;padding:12px}
+dialog.prev iframe{width:100%;height:min(72vh,1100px);border:1px solid var(--line);border-radius:8px;background:#fff;display:block}
 dialog::backdrop{background:#0007}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -198,7 +200,7 @@ async function load(){
   if(!DB)DB=structuredClone(DEF);
   DB.cfg=Object.assign(structuredClone(DEF.cfg),DB.cfg);
   const migr=migrateCfg(DB.cfg);
-  try{DEVN=(await idbGet('dev'))||'';YO=(await idbGet('yo'))||''}catch(e){}
+  try{DEVN=(await idbGet('dev'))||'';YO=(await idbGet('yo'))||'';WAT=!!(await idbGet('waTaller'));WAPREF=(await idbGet('waPref'))||'preguntar';FIRPREF=(await idbGet('firPref'))||'preguntar'}catch(e){}
   await cloudInit();
   if(migr&&SB){st().cfgDirty=true;sync()}
   fsStatus();
@@ -245,7 +247,7 @@ function merge3(base,local,remote){
   }
   return out;
 }
-let DEVN='',YO='';
+let DEVN='',YO='',WAT=false,WAPREF='preguntar',FIRPREF='preguntar';
 const quien=()=>DEVN||(/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?'Móvil':'PC');
 function log(it,a){(it.hist=it.hist||[]).push({id:uid(),t:new Date().toISOString(),u:quien()+(cloudOn()&&CLOUD?.email?' · '+CLOUD.email.split('@')[0]:''),a})}
 const cloudOn=()=>!!(SB&&cloudOk);
@@ -401,12 +403,34 @@ function siguienteR(orig){
 function estado(it){
   if(it.fEntrega)return'entregado';
   if(it.fAviso)return'listo';
+  if(it.fRep&&it.acept?.estado!=='no')return'reparado';
   if(it.acept?.estado==='si'||garCubre(it)==='si')return'aceptado';
   if(it.acept?.estado==='no')return'rechazado';
-  if(it.presu?.fecha)return'presupuestado';
-  return'recibido';
+  if((it.presu?.envios||[]).length)return'presupuestado';
+  if(!it.op?.presu&&!it.garantia)return'pendrep';
+  return'pendpre';
 }
-const ESTN={recibido:'Recibido',presupuestado:'Presupuestado',aceptado:'Aceptado',rechazado:'Rechazado',listo:'Avisado: listo',entregado:'Entregado'};
+const ESTN={pendpre:'Pendiente de presupuesto',pendrep:'Pendiente de reparar',presupuestado:'Presupuestado',aceptado:'Aceptado',rechazado:'Rechazado',reparado:'Reparado',listo:'Avisado: listo',entregado:'Entregado'};
+/* retrasos: más de 5 días laborables en un estado que depende del taller */
+const RET_DIAS=5;
+function retraso(it){ // null | {pz:true,...} | {llamar:true,dias} | {estado,dias,nivel}
+  const e=estado(it);
+  if(['entregado','listo','pendpre'].includes(e))return null;
+  if(it.piezas?.on&&['aceptado','pendrep'].includes(e))return{pz:true,desde:it.piezas.desde,nota:it.piezas.nota};
+  if(e==='presupuestado'){const f=(it.presu.envios[it.presu.envios.length-1]||{}).f;if(!f)return null;const d=habilesEntre(f,today());return d>=RET_DIAS?{llamar:true,dias:d}:null}
+  let desde={pendrep:it.fRec,aceptado:it.acept?.fecha||it.fRec,rechazado:it.acept?.fecha,reparado:it.fRep}[e];
+  if(!desde)return null;
+  if(it.piezas?.hasta&&it.piezas.hasta>desde&&['aceptado','pendrep'].includes(e))desde=it.piezas.hasta;
+  const d=habilesEntre(desde,today());
+  return{estado:e,dias:d,desde,nivel:d>=RET_DIAS?'vencido':d>=3?'pronto':'ok'};
+}
+function retEtq(r,corto){
+  if(!r)return'';
+  if(r.pz)return`<span class="pz pieza">📦 Esperando piezas${r.desde?' desde '+fd(r.desde):''}</span>`;
+  if(r.llamar)return`<span class="pz pronto">📞 Llamar al cliente: presupuesto enviado hace ${r.dias} días</span>`;
+  if(r.nivel==='ok')return'';
+  return r.nivel==='vencido'?`<span class="pz vencido">⛔ Retraso injustificado: ${r.dias} días en ${ESTN[r.estado]}</span>`:`<span class="pz pronto">⏳ ${r.dias} de ${RET_DIAS} días en ${ESTN[r.estado]}</span>`;
+}
 function almacenaje(it,hasta){
   if(!it.fAviso||it.fEntrega&&!hasta)return{dias:0,importe:0};
   const fin=hasta||it.fEntrega||today();
@@ -532,6 +556,15 @@ function avisoCopia(){
     <div class="note" style="margin:4px 0 8px">${copiaDir?'Pulsa el botón para guardarla en la carpeta «'+esc(copiaDir.name)+'».':'Se descargará un archivo con todas las entradas'+(SB?' y fotos':'')+'. En Ajustes puedes elegir una carpeta para que se haga sola cada semana.'}</div>
     <button class="btn p" data-act="copiaYa">💾 Hacer copia ahora</button></div>`;
 }
+function avisoRetrasos(){
+  const L=DB.items.map(i=>[i,retraso(i)]).filter(([,r])=>r&&!r.pz&&(r.llamar||r.nivel!=='ok'));if(!L.length)return'';
+  const v=L.filter(([,r])=>r.nivel==='vencido'),pr=L.filter(([,r])=>r.nivel==='pronto'),ll=L.filter(([,r])=>r.llamar);
+  const lk=A=>A.map(([i,r])=>`<a href="#" data-goto="${i.id}">${esc(i.code)}</a> (${r.dias} d.${r.estado?' · '+ESTN[r.estado].toLowerCase():''})`).join(' · ');
+  return `<div class="card ${v.length?'warnc':'ambc'}">${v.length?`<b>⛔ ${v.length} aparato${v.length>1?'s':''} con retraso injustificado (más de ${RET_DIAS} días laborables)</b><div class="note" style="margin:2px 0 6px">${lk(v)}</div>`:''}
+    ${pr.length?`<b>⏳ Se acercan a ${RET_DIAS} días</b><div class="note" style="margin:2px 0 6px">${lk(pr)}</div>`:''}
+    ${ll.length?`<b>📞 Llamar al cliente (presupuesto sin respuesta)</b><div class="note" style="margin-top:2px">${lk(ll)}</div>`:''}
+    <div class="note" style="margin-top:4px">Si un aparato espera piezas, márcalo en su ficha (Seguimiento → «Esperando piezas») y deja de contar.</div></div>`;
+}
 function avisoPlazos(){
   const L=DB.items.map(i=>[i,plazoPresu(i)]).filter(([,p])=>p&&p.nivel!=='ok');if(!L.length)return'';
   const v=L.filter(([,p])=>p.nivel==='vencido').length;
@@ -549,10 +582,10 @@ function vList(){
   return `<h2>Entradas en taller<button class="hl" data-help="diario" aria-label="Ayuda">?</button></h2>
   <div class="bar card"><input id="q" placeholder="Buscar nº, cliente, teléfono, aparato…" value="${esc(q)}" style="flex:2 1 240px">
   <select id="fe" style="flex:1 1 180px">${opts}</select><button class="btn p" data-act="nueva">+ Nueva entrada</button></div>
-  ${avisoCopia()}${avisoPlazos()}
+  ${avisoFirmas()}${avisoCola()}${avisoCopia()}${avisoPlazos()}${avisoRetrasos()}
   <div class="list">${L.length?L.map(i=>{const e=estado(i),a=almacenaje(i);
     return `<div class="it" data-open="${i.id}" style="border-left-color:${REGC[regEstado(i)]}"><div class="c">${esc(i.code)}<small>${fd(i.fRec)}</small></div>
-    <div class="m">${(p=>p&&p.nivel!=='ok'?`<span class="pz ${p.nivel}" style="margin:0 0 2px">${p.nivel==='vencido'?'⛔ Plazo presupuesto superado':'⏳ Presupuesto: '+p.usados+'/5 días'}</span><br>`:'')(plazoPresu(i))}<b>${esc(i.cli.nombre)||'—'}</b> · ${esc(i.cli.tel)}<small>${esc(apTxt(i.ap))}${i.presu?.fecha?' · '+eur(calcA(i).total):''}${i.hist?.length?' · últ.: '+esc(i.hist[i.hist.length-1].u.split(' · ')[0]):''}${a.importe?` · <span class="alm">Almacenaje ${a.dias} días: ${eur(a.importe)}</span>`:''}</small></div>
+    <div class="m">${(r=>{const t=retEtq(r);return t?t+'<br>':''})(retraso(i))}${(p=>p&&p.nivel!=='ok'?`<span class="pz ${p.nivel}" style="margin:0 0 2px">${p.nivel==='vencido'?'⛔ Plazo presupuesto superado':'⏳ Presupuesto: '+p.usados+'/5 días'}</span><br>`:'')(plazoPresu(i))}<b>${esc(i.cli.nombre)||'—'}</b> · ${esc(i.cli.tel)}<small>${esc(apTxt(i.ap))}${i.presu?.fecha?' · '+eur(calcA(i).total):''}${i.hist?.length?' · últ.: '+esc(i.hist[i.hist.length-1].u.split(' · ')[0]):''}${a.importe?` · <span class="alm">Almacenaje ${a.dias} días: ${eur(a.importe)}</span>`:''}</small></div>
     <span class="st ${e}">${ESTN[e]}</span></div>`}).join(''):`<div class="empty">${DB.items.length?'Ninguna entrada coincide con la búsqueda.':'Aún no hay entradas. Pulsa «+ Nueva entrada» para registrar el primer aparato.'}</div>`}</div>`;
 }
 
@@ -645,7 +678,7 @@ function vForm(it){tipoAnt='';
     ${C('o_presu','Solicita presupuesto previo por escrito',o.presu)}
     ${F('o_renuncia','Renuncia al presupuesto: autoriza hasta (€ IVA incl.)',o.renuncia||'','inputmode="decimal" placeholder="vacío = no renuncia"')}
     ${C('o_usadas','Autoriza piezas compatibles',o.usadas)}
-    ${C('o_pruebas','Autoriza pruebas que puedan alterar el aparato o su avería',o.pruebas)}
+    ${C('o_pruebas','Autoriza pruebas que puedan alterar el aparato o su avería',o.pruebas)}${C('o_digital','Acepta recibir resguardo, presupuesto y factura en PDF por WhatsApp o email',o.digital)}
     ${C('o_piezas','Quiere las piezas sustituidas',o.piezas==='si')}
     ${C('o_grande','Aparato grande (almacenaje '+DB.cfg.almGrande+' €/día)',o.grande)}
     <label>Avisos por<div class="bar">${[['tel','Llamada'],['wa','WhatsApp'],['email','Email']].map(([k,v])=>`<label class="chk"><input type="checkbox" name="av" value="${k}"${(o.avisos||[]).includes(k)?' checked':''}>${v}</label>`).join('')}</div></label>
@@ -673,14 +706,15 @@ function vFicha(it){
   ${!it.garantia&&it.fEntrega?`<div class="bar card"><span>Recogido el <b>${fd(it.fEntrega)}</b> · garantía hasta el <b>${fd(garHasta(it))}</b>${today()>garHasta(it)?' <span class="alm">(vencida)</span>':''}</span><span class="sp"></span><button class="btn" data-act="garNueva">↩ Vuelve en garantía (${esc(siguienteR(it))})</button></div>`:''}
   ${a.importe?`<div class="warn">Almacenaje: ${a.dias} días × ${eur(a.rate)} = <b>${eur(a.importe)}</b> (aviso del ${fd(it.fAviso)}).</div>`:''}
   <div class="card"><dl class="kv">
-    ${dl('Recibido',fd(it.fRec)+(persona(it.recibe)?' · por '+persona(it.recibe).nombre:''))}${(p=>p?dl('Plazo',(p.nivel==='vencido'?'⛔ ':p.nivel==='pronto'?'⏳ ':'')+plazoTxt(p)):'')(plazoPresu(it))}${dl('Cliente',it.cli.nombre)}${dl('Teléfono',[it.cli.tel,it.cli.tel2].filter(Boolean).join(' · '))}${dl('Email',it.cli.email)}
-    ${dl('Aparato',[it.ap.tipo,it.ap.marca,it.ap.modelo].filter(Boolean).join(' '))}${dl('Nº de serie',it.ap.nserie)}${dl('Accesorios',it.ap.acc)}
+    ${dl('Recibido',fd(it.fRec)+(persona(it.recibe)?' · por '+persona(it.recibe).nombre:''))}${(p=>p?dl('Plazo',(p.nivel==='vencido'?'⛔ ':p.nivel==='pronto'?'⏳ ':'')+plazoTxt(p)):'')(plazoPresu(it))}${(r=>{const t=retEtq(r);return t?'<dt>Atención</dt><dd>'+t+'</dd>':''})(retraso(it))}${dl('Cliente',it.cli.nombre)}${dl('Teléfono',[it.cli.tel,it.cli.tel2].filter(Boolean).join(' · '))}${dl('Email',it.cli.email)}
+    ${dl('Aparato',apTxt(it.ap))}${dl('Nº de serie',it.ap.nserie)}${dl('Accesorios',it.ap.acc)}
     ${dl('Estado visible',it.ap.estado)}${it.ap.manip==='si'?'<dt>Manipulado</dt><dd><b>Sí, abierto o manipulado antes</b></dd>':''}${dl('Avería indicada',it.ap.averia)}
     ${dl('Revisión',it.op.revPago?eur(num(it.op.rev))+' pagada ('+it.op.revPago+')':'No pagada')}${dl('Renuncia presupuesto',it.op.renuncia?'Autoriza hasta '+eur(num(it.op.renuncia)):'')}
   </dl>
+  ${it.firmaPend?`<div class="warn" style="margin-top:10px">⏳ Esperando la firma de ${FIRN[it.firmaPend.tipo]} en el móvil del taller… <button class="btn" data-act="firmaCancel">Anular</button></div>`:''}
   <div class="sigrow">${sigOk(it.firma)?`<img class="sigimg" src="${esc(it.firma.img)}" alt="Firma del cliente"><span class="note">Firmado el ${fdt(it.firma.t)}</span><button class="btn" data-act="firmaR">Volver a firmar</button><button class="btn d" data-act="firmaRdel">Borrar firma</button>`
     :`<button class="btn p" data-act="firmaR">✍ Firma del cliente</button><span class="note">Opcional: el cliente firma con el dedo y la firma sale impresa. Si no, el resguardo sale con el hueco para firmar con bolígrafo.</span>`}<button class="hl" data-help="firma" aria-label="Ayuda">?</button></div>
-  <div class="bar" style="margin-top:12px"><button class="btn p" data-act="pResg">🖨 Imprimir resguardo</button><button class="btn" data-act="pdfResg">PDF del resguardo</button>
+  <div class="bar" style="margin-top:12px"><button class="btn p" data-act="pResg">🖨 Imprimir resguardo</button><button class="btn wa" data-act="pdfResg">PDF / WhatsApp</button><button class="btn" data-act="mailResg">Email</button>
     <span class="sp"></span><label style="flex-direction:row;align-items:center;gap:6px">Etiquetas<select id="netq" style="width:120px">${[0,1,2,3,4].map(n=>`<option value="${n}"${n===nEtq(it)?' selected':''}>${n===0?'0 (ninguna)':n}</option>`).join('')}</select></label>
     <button class="btn" data-act="etq">🏷 Imprimir etiquetas</button><button class="hl" data-help="etiquetas" aria-label="Ayuda">?</button></div></div>
 
@@ -706,10 +740,14 @@ function vFicha(it){
       ${S('ac_estado','Respuesta del cliente',it.acept?.estado||'pend',[['pend','Pendiente'],['si','Aceptado'],['no','Rechazado']])}
       ${F('ac_fecha','Fecha de la respuesta',it.acept?.fecha||'','type="date"')}
       ${S('ac_medio','Medio de la aceptación',it.acept?.medio||'',[['','—'],['WhatsApp','Respuesta por WhatsApp'],['Email','Respuesta por email'],['Firma','Firma en el taller']])}
+      ${F('fRep','Fecha de reparación',it.fRep||'','type="date"')}
       ${F('fAviso','Aviso de «aparato listo»',it.fAviso||'','type="date"')}
       ${F('fEntrega','Fecha de entrega al cliente',it.fEntrega||'','type="date"')}
       ${(it.facturas||[]).length?`<label>Nº de factura<input id="factura" value="${esc(it.factura||'')}" readonly></label>`:F('factura','Nº de factura (si se hizo fuera de la app)',it.factura||'')}
     </div>
+    <div class="bar" style="margin-top:8px">${!it.fRep&&it.acept?.estado!=='no'?'<button class="btn" data-act="repHoy">✔ Reparado hoy</button>':''}</div>
+    <div class="grid" style="margin-top:6px;align-items:end">${C('pz_on','📦 Esperando piezas (justifica el retraso)',it.piezas?.on)}${F('pz_nota','Pieza / proveedor',it.piezas?.nota||'')}</div>
+    ${it.piezas?.on?`<p class="note">Esperando piezas desde el ${fd(it.piezas.desde)}. Al desmarcar la casilla, el plazo de ${RET_DIAS} días vuelve a empezar.</p>`:it.piezas?.hasta?`<p class="note">Piezas recibidas el ${fd(it.piezas.hasta)}.</p>`:''}
     <label style="margin-top:10px">Notas internas<textarea id="notas">${esc(it.notas)}</textarea></label>
     <div class="bar" style="margin-top:12px"><button class="btn p" data-act="segGuardar">Guardar seguimiento</button>
       <button class="btn wa" data-act="avisoWa">Avisar «listo» por WhatsApp</button><button class="btn" data-act="avisoMail">Avisar por email</button>
@@ -739,8 +777,13 @@ function totHTML(it){
   const tot=calcA(it).total;
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
-const APP_VER='v17',APP_FECHA='06/12/2026';
+const APP_VER='v21',APP_FECHA='06/12/2026';
 const NOVEDADES=[
+ ['v21','07/12/2026',['Resguardo, presupuesto y factura por email con el PDF: en el móvil por «Compartir» (Gmail) con el email del cliente copiado; en el ordenador, PDF descargado y correo abierto. También se pueden mandar al móvil del taller.']],
+ ['v20','07/12/2026',['El móvil del taller hace también de pad de firmas: el ordenador pide la firma y en el móvil se abre solo el panel para que firme el cliente.']],
+ ['v19','07/12/2026',['Resguardo, presupuesto y factura en PDF por WhatsApp, con casilla de consentimiento del cliente (sale en el resguardo).','Móvil de WhatsApp del taller: desde el ordenador se mandan los envíos al móvil dedicado, que los envía con un toque.','Cláusula 10 del resguardo y página de privacidad actualizadas.']],
+ ['v18','06/12/2026',['Estados nuevos: Pendiente de presupuesto / Pendiente de reparar (en lugar de Recibido) y Reparado. Presupuestado solo cuando se ha dado al cliente.','Casilla «Esperando piezas» que justifica el retraso.','Aviso de retrasos injustificados de más de 5 días laborables en cada estado, y recordatorio para llamar al cliente si no responde al presupuesto.']],
+ ['v17.1','06/12/2026',['El borrador y las facturas se ven dentro de la app, con botones para imprimir o descargar el PDF.']],
  ['v17','06/12/2026',['Facturas: simplificada o completa según los datos del cliente, el importe (más de 400 €) y si es empresa o profesional. Numeración de la nube sin huecos, rectificativas, PDF y WhatsApp.','Libro de facturas emitidas en Excel y PDF de todas las facturas del periodo para la gestoría (en Registro).','Casilla «Empresa o profesional» en los datos del cliente.']],
  ['v16','06/12/2026',['Fondo de la app con fotos del taller muy difuminadas: la estantería de Thermomix, una TM5 y una TM31.']],
  ['v15','06/12/2026',['Mano de obra única: 60,50 €/h IVA incluido (50 € + IVA) en todos los aparatos. Se suprime la bonificación y el cliente habitual.','Thermomix, placas y cafeteras superautomáticas pasan a línea electrónica (RD 58/1988, art. 3.5): la revisión de 20 € queda dentro del máximo legal. En Ajustes, cada serie tiene su tipo de aparato.','«Piezas no originales» pasa a llamarse «piezas compatibles».']],
@@ -801,7 +844,11 @@ function vHelp(){
     <div class="tip">El mensaje pide al cliente que responda «ACEPTO EL PRESUPUESTO nº». Esa respuesta escrita es su aceptación: guárdala en el chat o el correo.</div>
     <div class="ojo">Validez: ${c.validez} días. Si aparece otra avería después, haz un presupuesto nuevo y vuelve a pedir conformidad.</div>`)}
   ${sec('seguimiento','Seguimiento, aviso y almacenaje',`<ul>
+    <li><b>Estados:</b> Pendiente de presupuesto (o Pendiente de reparar si no pidió presupuesto) → Presupuestado (solo cuando se ha dado al cliente: WhatsApp, email, PDF o «Dado en mano / por teléfono») → Aceptado o Rechazado → Reparado → Avisado: listo → Entregado. Cambian solos según lo que rellenas.</li>
     <li><b>Respuesta del cliente:</b> Aceptado o Rechazado, con fecha y medio (WhatsApp, email o firma).</li>
+    <li><b>Reparado:</b> pulsa «✔ Reparado hoy» o pon la fecha de reparación.</li>
+    <li><b>Esperando piezas:</b> marca la casilla (y anota la pieza o el proveedor). Mientras está marcada, el aparato no cuenta como retrasado; al desmarcarla, el plazo vuelve a empezar.</li>
+    <li><b>Retrasos:</b> la app vigila que ningún aparato pase más de ${RET_DIAS} días laborables en Pendiente de reparar, Aceptado, Rechazado (sin avisar) o Reparado (sin avisar). Naranja ⏳ desde el 3.er día, rojo ⛔ desde el 5.º, en la lista, en la ficha y en el aviso de arriba. Con el presupuesto enviado y sin respuesta 5 días, sale «📞 Llamar al cliente». El plazo del presupuesto tiene su propio aviso legal.</li>
     <li><b>Avisar «listo»:</b> envía el aviso por WhatsApp o email y apunta la fecha de hoy. Si avisas por teléfono, escribe la fecha a mano y pulsa «Guardar seguimiento».</li>
     <li><b>Almacenaje:</b> empieza 1 mes después del aviso: ${eur(c.alm)}/día (${eur(c.almGrande)}/día en aparatos grandes). La app lo calcula y lo muestra en rojo en la lista y en la ficha.</li>
     <li><b>Entrega:</b> fecha de entrega y nº de factura. Guarda los resguardos y presupuestos al menos 6 meses.</li></ul>`)}
@@ -862,6 +909,18 @@ function vHelp(){
   ${sec('historial','Historial de cada entrada',`<p>Al final de la ficha verás qué se hizo, cuándo y desde qué aparato: creación, presupuesto guardado y enviado, aceptación o rechazo, avisos, entrega, fotos, impresiones y cambios de datos. Los más recientes salen arriba.</p>
     <p>En la lista de entradas, «últ.» indica el aparato que hizo el último cambio. El nombre de cada aparato se pone en Ajustes → Sincronización.</p>
     <div class="tip">El historial también sirve como prueba ante una reclamación: por ejemplo, cuándo se envió el presupuesto y cuándo se avisó de que el aparato estaba listo.</div>`)}
+  ${sec('whatsapp','WhatsApp y documentos en PDF',`<ul>
+    <li><b>Consentimiento:</b> en la entrada, marca «Acepta recibir resguardo, presupuesto y factura en PDF por WhatsApp o email». Sale marcado en el resguardo que firma el cliente. Si no está marcado, la app pregunta antes de enviar.</li>
+    <li><b>Qué se envía:</b> resguardo («PDF / WhatsApp» en la ficha), presupuesto (en PDF o en texto), factura («PDF / WhatsApp») y el aviso de «listo».</li>
+    <li><b>Por email, con el PDF:</b> botones «Email» del resguardo, presupuesto y factura. En el móvil se abre «Compartir»: elige Gmail; el email del cliente queda copiado para pegarlo en «Para». En el ordenador se descarga el PDF y se abre el correo: arrastra el PDF al mensaje. Desde el ordenador también puedes mandarlo al móvil del taller, como con WhatsApp.</li>
+    <li><b>Móvil del taller:</b> en el móvil dedicado, Ajustes → «WhatsApp del taller» → marca «Este aparato es el móvil de WhatsApp del taller». Desde el ordenador, al enviar, elige «Desde el móvil del taller» (o déjalo fijo en Ajustes): el envío aparece arriba en «Entradas» del móvil y se manda con un toque en «Enviar». Así no hace falta WhatsApp en el ordenador.</li>
+    <li>En el ordenador verás cuántos envíos esperan en el móvil. Cada envío queda en el historial de la entrada.</li>
+    <li>El plazo del presupuesto se da por cumplido cuando el móvil lo envía de verdad, no al mandarlo a la cola.</li></ul>
+    <h4>Firmas en el móvil del taller</h4><ul>
+    <li>En el ordenador, pulsa «✍ Firma del cliente» (resguardo) o «✍ Firma de aceptación» (presupuesto) y elige «En el móvil del taller».</li>
+    <li>En unos segundos, el móvil abre solo el panel de firma con el texto que firma el cliente. Al terminar, la firma llega al ordenador y ya puedes imprimir.</li>
+    <li>Mientras tanto la ficha muestra «Esperando la firma…» con un botón para anular. Si en el móvil se cierra el panel sin firmar, queda arriba en «Entradas» con el botón «Firmar».</li>
+    <li>Deja el móvil del taller con la app abierta y la pantalla encendida en el mostrador.</li></ul>`)}
   ${sec('facturas','Facturas',`<ul>
     <li><b>Dónde:</b> en la ficha de cada entrada, tarjeta «Factura», debajo de Seguimiento. Normalmente al recoger el aparato.</li>
     <li><b>Qué factura:</b> si el presupuesto está aceptado, sus líneas; si no se aceptó, la revisión. Si hay almacenaje, se puede incluir. Los 20 € de la revisión salen como «pagado a cuenta» y se restan de lo que paga al recoger. Las reparaciones en garantía cubierta no se facturan.</li>
@@ -1008,7 +1067,12 @@ function vCfg(){
       <select id="yo"><option value="">— Elegir la persona en cada entrada (ordenador) —</option>${personal().map(p=>`<option value="${esc(p.id)}"${p.id===YO?' selected':''}>${esc(p.nombre||'Sin nombre')}</option>`).join('')}</select></label>
       <button class="btn" data-act="yoSave" style="align-self:flex-end">Guardar</button></div>
     <p class="note">En cada móvil, elige su dueño: sus entradas y presupuestos saldrán con su nombre y firma. En los ordenadores deja «Elegir en cada entrada».</p></div>`;
-  return `<h2>Ajustes</h2>${pers}${nube}
+  const waCard=`<div class="card"><h3>Móvil del taller: WhatsApp y firmas<button class="hl" data-help="whatsapp" aria-label="Ayuda">?</button></h3>
+    ${C('wa_soy','📱 Este aparato es el móvil de WhatsApp del taller',WAT)}
+    <p class="note">${DB.cfg.waMovil?'Móvil del taller: <b>'+esc(DB.cfg.waMovil)+'</b>.':'Aún no hay ningún móvil marcado como móvil del taller.'} Desde los demás aparatos se le pueden mandar los PDF y mensajes de WhatsApp (aparecen arriba en «Entradas» para enviarlos con un toque) y las firmas del cliente (se abre solo el panel de firma). Necesita la nube.</p>
+    ${!WAT?`<div class="grid">${S('wa_pref','Al enviar por WhatsApp desde este aparato',WAPREF,[['preguntar','Preguntar cada vez'],['movil','Mandarlo siempre al móvil del taller'],['aqui','Enviarlo desde este aparato']])}${S('fir_pref','Firmas del cliente pedidas desde este aparato',FIRPREF,[['preguntar','Preguntar cada vez'],['movil','Siempre en el móvil del taller'],['aqui','Siempre aquí']])}</div>`:'<p class="note">En este móvil se abre solo el panel de firma cuando el ordenador pide una firma. Déjalo con la app abierta en el mostrador.</p>'}
+    <div class="bar" style="margin-top:8px"><button class="btn" data-act="waSave">Guardar</button></div></div>`;
+  return `<h2>Ajustes</h2>${pers}${nube}${waCard}
   <div class="card"><h3>Archivo de datos<button class="hl" data-help="copias" aria-label="Ayuda">?</button></h3>
     <p class="note">Los datos se guardan en este navegador. Para no perderlos, vincula un archivo en tu disco: en Windows con Edge o Chrome se guarda solo tras cada cambio. Haz también una copia de vez en cuando en un pendrive o en la nube.</p>
     <div class="bar">${'showSaveFilePicker' in window?`<button class="btn p" data-act="fNew">Crear archivo de datos…</button><button class="btn" data-act="fOpen">Abrir archivo existente…</button><button class="btn" data-act="fSave">Guardar en archivo ahora</button>`:'<span class="note">Este navegador no permite vincular archivos: usa la copia.</span>'}
@@ -1052,7 +1116,7 @@ async function guardarEntrada(){
   it.fRec=V('fRec')||today();
   it.cli={nombre:V('c_nombre'),dni:V('c_dni'),dom:V('c_dom'),cp:V('c_cp'),tel:V('c_tel'),tel2:V('c_tel2'),email:V('c_email'),prof:V('c_prof'),habitual:false};
   it.ap={tipo:V('a_tipo'),marca:V('a_marca'),modelo:V('a_modelo'),nserie:V('a_nserie'),acc:V('a_acc'),etiq:V('a_etiq'),manip:V('a_manip'),estado:V('a_estado'),averia:V('a_averia')};
-  it.op={presu:V('o_presu'),renuncia:V('o_renuncia'),usadas:V('o_usadas'),pruebas:V('o_pruebas'),piezas:V('o_piezas')?'si':'no',grande:V('o_grande'),
+  it.op={presu:V('o_presu'),renuncia:V('o_renuncia'),usadas:V('o_usadas'),pruebas:V('o_pruebas'),digital:V('o_digital'),piezas:V('o_piezas')?'si':'no',grande:V('o_grande'),
     avisos:[...document.querySelectorAll('input[name=av]:checked')].map(x=>x.value),rev:V('o_rev'),revPago:V('o_revPago'),fPrevPresu:V('fPrevPresu')};
   it.recibe=V('recibe');
   if(!edit&&it.garantia){const o=DB.items.find(i=>i.id===it.garantia.de);if(o)log(o,'Vuelve en garantía: entrada '+it.code)}
@@ -1094,7 +1158,7 @@ const RESG_CSS=`.doc *{box-sizing:border-box}
 .doc .ck span{white-space:nowrap;margin-right:3mm}
 .doc .bx{display:inline-block;width:3mm;height:3mm;border:0.3mm solid #111;vertical-align:-0.4mm;margin-right:1mm}
 .doc .ln{display:inline-block;border-bottom:0.25mm solid #111;width:16mm;height:3mm}
-.doc .opts{display:grid;grid-template-columns:1.25fr 1fr;gap:0 3mm}
+.doc .opts{display:grid;grid-template-columns:1.1fr 1fr;gap:0 3mm}
 .doc .ft{margin-top:auto;display:grid;grid-template-columns:1.45fr 1fr 1fr;gap:4mm;align-items:stretch}
 .doc .note{font-size:7.6pt;line-height:1.3;border:0.3mm solid #111;padding:1.2mm 1.6mm}
 .doc .note b{font-size:7.6pt}
@@ -1156,7 +1220,7 @@ const COND=`<h3>CONDICIONES GENERALES DEL SERVICIO DE ASISTENCIA TÉCNICA <small
 <p><b>7. Almacenaje.</b> Si el aparato no se recoge en el plazo de <b>1 mes</b> desde nuestro aviso, se cobrarán gastos de almacenaje de <b>1 € por día natural</b>, y de <b>5 € por día natural</b> en aparatos grandes (lavadoras, frigoríficos y similares), según la tarifa expuesta en el establecimiento.</p>
 <p><b>8. Garantía: 3 meses</b> desde la recogida del aparato reparado, sobre la reparación efectuada: piezas sustituidas y trabajos realizados, incluidos los gastos que genere. Si se reproduce la avería reparada o surge un defecto causado por la reparación, se repara sin coste. No cubre otras averías distintas, el uso inadecuado, golpes, líquidos, cal, fuerza mayor ni el aparato manipulado o reparado por terceros. Para hacerla valer, presente la factura, que indica la fecha de recogida. En garantía no se cobra revisión; si la avería no está cubierta, se le informará por escrito del motivo antes de darle presupuesto.</p>
 <p><b>9. Reclamaciones.</b> Hay hojas de reclamaciones a su disposición. También puede acudir a los servicios de consumo de la Generalitat o de su ayuntamiento, o a una asociación de consumidores.</p>
-<p><b>10. Protección de datos.</b> Responsable: ELDOMTECS, S.L. Finalidad: gestionar la reparación, los avisos, la facturación y la garantía. Base: ejecución del contrato y obligaciones legales. No se ceden datos salvo obligación legal. Puede ejercer sus derechos de acceso, rectificación, supresión y demás en eldomtecs@gmail.com, y reclamar ante la AEPD. Información completa a su disposición en el taller.</p>`;
+<p><b>10. Protección de datos.</b> Responsable: ELDOMTECS, S.L. Finalidad: gestionar la reparación, los avisos, la facturación y la garantía. Base: ejecución del contrato y obligaciones legales. No se ceden datos salvo obligación legal. Si marca «Documentos en PDF», le enviaremos resguardo, presupuesto y factura por WhatsApp o email. Puede ejercer sus derechos de acceso, rectificación, supresión y demás en eldomtecs@gmail.com, y reclamar ante la AEPD. Información completa a su disposición en el taller.</p>`;
 const empresaHTML=()=>{const e=DB.cfg.empresa;return `<b>${esc(e.nombre)}</b>CIF ${esc(e.cif)} · Servicio de asistencia técnica<br>${esc(e.dir)} · ${esc(e.cp)}<br>Tel. ${esc([e.tel,e.tel2].filter(Boolean).join(' · '))} · ${esc(e.email)}`};
 const LOGO=`<svg class="logo" width="50" height="50" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#111" stroke-width="6"/><polyline points="12,52 32,52 40,30 50,74 60,40 66,52 88,52" fill="none" stroke="#111" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 const fv=(lab,v,cls='')=>`<div class="f ${cls}">${lab}<span class="v">${esc(v)}</span></div>`;
@@ -1181,7 +1245,7 @@ function resgHalf(it,copia,empresa){
     <div class="opts ck"><div>
       <span>${bx(o.presu)}Solicito presupuesto previo por escrito</span><br>
       <span>${bx(!!o.renuncia)}Renuncio al presupuesto y autorizo la reparación hasta <i class="ln">${esc(o.renuncia)}</i> € IVA incl.</span><br>
-      <span>${bx(o.usadas)}Autorizo piezas compatibles</span><br>
+      <span>${bx(o.usadas)}Autorizo piezas compatibles</span> &nbsp; <span>${bx(o.digital)}Documentos en PDF</span><br>
       <span>${bx(o.pruebas)}Autorizo pruebas que puedan alterar el aparato o su avería</span></div>
       <div>Quiero las piezas sustituidas: <span>${bx(o.piezas==='si')}Sí</span><br>
       Avisos por: <span>${bx(o.avisos?.includes('tel'))}Llamada</span><span>${bx(o.avisos?.includes('wa'))}WhatsApp</span><span>${bx(o.avisos?.includes('email'))}Email</span><br>
@@ -1285,7 +1349,7 @@ async function facNumero(serie){
 function facCard(it){
   const fs=it.facturas||[],act=facActiva(it),bor=facBorrador(it,{}),t=bor._t,ini=facInicio(),antes=today()<ini;
   const lista=fs.map((f,i)=>`<li style="margin:6px 0"><b>${esc(f.num)}</b> · ${FAC_TIT[f.tipo].toLowerCase()} · ${fd(f.fecha)} · <b>${eur(f.total)}</b>${f.anulada?' · <span class="alm">rectificada por '+esc(f.anulada)+'</span>':''}
-    <div class="bar" style="margin-top:4px"><button class="btn" data-fac="${i}" data-fa="print">🖨 Imprimir</button><button class="btn wa" data-fac="${i}" data-fa="share">PDF / WhatsApp</button><button class="btn" data-fac="${i}" data-fa="mail">Email</button>${f.serie!=='FR'&&!f.anulada?`<button class="btn d" data-fac="${i}" data-fa="rect">Rectificar…</button>`:''}</div></li>`).join('');
+    <div class="bar" style="margin-top:4px"><button class="btn" data-fac="${i}" data-fa="print">👁 Ver / imprimir</button><button class="btn wa" data-fac="${i}" data-fa="share">PDF / WhatsApp</button><button class="btn" data-fac="${i}" data-fa="mail">Email</button>${f.serie!=='FR'&&!f.anulada?`<button class="btn d" data-fac="${i}" data-fa="rect">Rectificar…</button>`:''}</div></li>`).join('');
   let nueva='';
   if(!act){
     if(!bor.lineas.length)nueva=`<p class="note">${garCubre(it)==='si'?'Reparación en garantía cubierta: no se factura.':'Nada que facturar todavía: el presupuesto no está aceptado o no tiene líneas, y no hay revisión cobrada.'}</p>`;
@@ -1350,6 +1414,102 @@ function facLibroCard(){
   <div class="grid">${F('lb_d','Desde',d0,'type="date"')}${F('lb_h','Hasta',h0,'type="date"')}</div>
   <div class="bar" style="margin-top:8px"><button class="btn p" data-act="libroCSV">📒 Descargar libro (Excel)</button><button class="btn" data-act="libroPDF">📄 PDF con todas las facturas</button></div>
   <p class="note" style="margin-bottom:0">Por defecto, el trimestre actual. El libro se abre con Excel. Mándalo a la gestoría junto con el PDF.</p></div>`;
+}
+function verDoc(d,nombre,titulo){
+  const dl=$('#dlg');dl.className='prev';
+  const html=`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><style>body{margin:0;background:#e9ebe8}${d.css}.doc{width:210mm;transform-origin:top left;background:#fff}.doc .page{box-shadow:0 2px 10px rgba(0,0,0,.15);margin-bottom:6mm}</style></head><body><div class="doc">${d.pages.join('')}</div><script>function f(){var s=Math.min(1,innerWidth/document.querySelector('.doc').offsetWidth);document.querySelector('.doc').style.transform='scale('+s+')';document.body.style.height=(document.querySelector('.doc').offsetHeight*s)+'px'}addEventListener('resize',f);f()<\/script></body></html>`;
+  dl.innerHTML=`<div class="bar" style="margin-bottom:8px"><b style="margin-right:auto">${esc(titulo||'Vista previa')}</b><button class="btn" value="x">Cerrar</button></div><iframe title="Vista previa"></iframe><div class="bar" style="margin-top:8px;justify-content:flex-end"><button class="btn" value="print">🖨 Imprimir</button><button class="btn p" value="pdf">Descargar PDF</button></div>`;
+  dl.querySelector('iframe').srcdoc=html;
+  dl.onclick=async ev=>{const b=ev.target.closest('button');if(!b)return;
+    if(b.value==='print')imprimir(d);
+    if(b.value==='pdf'){toast('Generando PDF…');try{bajar(await pdfBlob(d),nombre)}catch(e){toast('No se pudo generar el PDF')}}
+    if(b.value==='x'){dl.close()}};
+  dl.onclose=()=>{dl.className='';dl.onclose=null};
+  dl.showModal();
+}
+/* ---------- envíos por WhatsApp (en este aparato o en el móvil del taller) ---------- */
+const ENVN={resgMail:'resguardo por email',presuMail:'presupuesto por email',facMail:'factura por email',resg:'resguardo en PDF',presu:'presupuesto en PDF',presuTxt:'presupuesto por WhatsApp',fac:'factura en PDF',aviso:'aviso «listo» por WhatsApp'};
+const colaPosible=()=>!!(SB&&cloudOn()&&DB.cfg.waMovil&&!WAT);
+async function okDigital(it){if(it.op?.digital)return true;return confirmar('El cliente no marcó en el resguardo que acepta recibir documentos por WhatsApp o email. ¿Enviar igualmente?')}
+function elegir(msg,opts){return new Promise(ok=>{const d=$('#dlg');d.innerHTML=`<p style="margin-top:0">${esc(msg)}</p><div class="bar" style="flex-direction:column;align-items:stretch">${opts.map(([v,t,c])=>`<button class="btn ${c||''}" value="${v}">${t}</button>`).join('')}<button class="btn" value="">Cancelar</button></div>`;d.onclick=e=>{const b=e.target.closest('button');if(b){d.close();ok(b.value||null)}};d.showModal()})}
+async function dondeEnviar(){
+  if(!colaPosible())return'aqui';
+  if(WAPREF==='aqui'||WAPREF==='movil')return WAPREF;
+  return elegir('¿Desde dónde lo envías?',[['movil','📱 Desde el móvil del taller ('+DB.cfg.waMovil+')','p'],['aqui','💻 Desde este aparato']]);
+}
+async function enviarMailPDF(it,d,nombre,asunto,cuerpo){
+  const m=(it.cli.email||'').trim();if(!m){toast('El cliente no tiene email: añádelo con «Editar datos»');return false}
+  let copiado=false;try{await navigator.clipboard.writeText(m);copiado=true}catch(e){}
+  const movil=navigator.canShare&&/Android|iPhone|iPad/i.test(navigator.userAgent);
+  if(movil){toast(copiado?'Email del cliente copiado: elige Gmail y pégalo en «Para»':'Elige Gmail y escribe: '+m);await new Promise(r=>setTimeout(r,600));return compartirPDF(d,nombre,cuerpo)}
+  toast('Generando PDF…');let b;try{b=await pdfBlob(d)}catch(e){toast('No se pudo generar el PDF');return false}
+  bajar(b,nombre);abrirMail(m,asunto,cuerpo+'\n\n(Adjunto: '+nombre+')');toast('PDF descargado: adjúntalo al correo («'+nombre+'»)');return true;
+}
+async function ejecutarEnvio(it,k,x={}){
+  let ok=false;const emp=DB.cfg.empresa.nombre;
+  if(k==='resgMail')ok=await enviarMailPDF(it,resgDoc(it),'Resguardo '+it.code+'.pdf','Resguardo de depósito '+it.code+' · '+emp,'Le adjuntamos el resguardo de depósito '+it.code+' de su aparato.\n'+emp);
+  if(k==='presuMail'){ok=await enviarMailPDF(it,presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+' · '+emp,presuTexto(it));if(ok)(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'email'})}
+  if(k==='facMail'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await enviarMailPDF(it,facDoc(f),'Factura '+f.num+'.pdf','Factura '+f.num+' · '+emp,facTexto(f,true))}
+  if(k==='resg')ok=await compartirPDF(resgDoc(it),'Resguardo '+it.code+'.pdf','Resguardo de depósito '+it.code+' · '+DB.cfg.empresa.nombre);
+  if(k==='presu'){ok=await compartirPDF(presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+'. Para aceptarlo, responda: ACEPTO EL PRESUPUESTO '+it.code);if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'PDF'})}}
+  if(k==='presuTxt'){ok=abrirWa(it.cli.tel,presuTexto(it));if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'WhatsApp'})}}
+  if(k==='fac'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await compartirPDF(facDoc(f),'Factura '+f.num+'.pdf',facTexto(f,true))}
+  if(k==='aviso'){ok=abrirWa(it.cli.tel,avisoTexto(it));if(ok&&!it.fAviso){it.fAviso=today();toast('Aviso registrado con fecha de hoy')}}
+  if(ok)log(it,'Enviado: '+ENVN[k]+(x.fac?' '+x.fac:'')+(WAT?' (móvil del taller)':''));
+  return ok;
+}
+async function enviarWa(it,k,x={}){
+  if(['resg','presu','presuTxt','fac','resgMail','presuMail','facMail'].includes(k)&&!(await okDigital(it)))return false;
+  if(k.endsWith('Mail')&&!(it.cli.email||'').trim()){toast('El cliente no tiene email: añádelo con «Editar datos»');return false}
+  const r=await dondeEnviar();if(!r)return false;
+  if(r==='movil'){(it.envPend=it.envPend||[]).push({id:uid(),k,...x,t:new Date().toISOString(),de:quien()});log(it,'Pendiente en el móvil del taller: '+ENVN[k]+(x.fac?' '+x.fac:''));await save();render();toast('Enviado al móvil del taller: lo mandará por WhatsApp');return'cola'}
+  const ok=await ejecutarEnvio(it,k,x);await save();render();return ok;
+}
+/* ---------- firmas en el móvil del taller ---------- */
+const FIRN={R:'resguardo',P:'aceptación del presupuesto'};
+async function firmaEnMovil(it,tipo,txt,extra={}){ // true = gestionado (enviado al móvil o cancelado)
+  if(!colaPosible())return false;
+  let r=FIRPREF;
+  if(r==='preguntar')r=await elegir('¿Dónde firma el cliente?',[['movil','📱 En el móvil del taller ('+DB.cfg.waMovil+')','p'],['aqui','💻 Aquí (ratón, lápiz o pantalla táctil)']]);
+  if(!r)return true;if(r==='aqui')return false;
+  it.firmaPend={id:uid(),tipo,txt,...extra,t:new Date().toISOString(),de:quien()};
+  log(it,'Firma de '+FIRN[tipo]+' pedida en el móvil del taller');await save();render();toast('Pide al cliente que firme en el móvil del taller');return true;
+}
+function firmaTxtR(it){return it.garantia?`${it.cli.nombre||'El cliente'} entrega en garantía el aparato ${apTxt(it.ap)} reparado con la entrada ${it.garantia.code} (entrada ${it.code}). Si la avería no está cubierta por la garantía, se le informará por escrito antes de darle presupuesto, sin cargo de revisión.`:`${it.cli.nombre||'El cliente'} entrega el aparato ${apTxt(it.ap)} (entrada ${it.code}) y está conforme con los datos del resguardo y con las condiciones generales, que ha leído.`}
+function aplicarFirma(it,tipo,img,x={}){
+  if(tipo==='R'){it.firma={img,t:new Date().toISOString()};log(it,'Firma del cliente en el resguardo'+(WAT?' (móvil del taller)':''))}
+  if(tipo==='P'){it.firmaPresu={img,t:new Date().toISOString()};it.acept={estado:'si',fecha:today(),medio:'Firma'};log(it,'Cliente ACEPTA el presupuesto firmando en pantalla'+(x.total?': '+eur(x.total):'')+(WAT?' (móvil del taller)':''))}
+}
+const firmaSaltada=new Set();let firmando=false;
+async function firmarPendiente(it,auto){
+  const q=it.firmaPend;if(!q||firmando)return;firmando=true;
+  try{
+    const img=await abrirPad((q.tipo==='R'?'Firma del cliente · Resguardo ':'Aceptación del presupuesto ')+it.code,q.txt||firmaTxtR(it));
+    if(!img){firmaSaltada.add(q.id);render();return}
+    const cur=DB.items.find(i=>i.id===it.id)||it;if(!cur.firmaPend||cur.firmaPend.id!==q.id)return;
+    aplicarFirma(cur,q.tipo,img,q);delete cur.firmaPend;await save();render();toast('Firma guardada. ¡Gracias!');
+  }finally{firmando=false}
+}
+function avisoFirmas(){
+  const L=DB.items.filter(i=>i.firmaPend);if(!L.length)return'';
+  if(!WAT)return `<div class="card ambc"><b>✍ ${L.length} firma${L.length>1?'s':''} esperando en el móvil del taller</b><div class="note" style="margin-top:4px">${L.map(i=>`<a href="#" data-goto="${i.id}">${esc(i.code)}</a> (${FIRN[i.firmaPend.tipo]})`).join(' · ')}</div></div>`;
+  return `<div class="card ambc"><b>✍ Firmas pendientes en este móvil (${L.length})</b>${L.map(i=>`<div class="bar" style="margin-top:8px;align-items:center"><span style="flex:1 1 200px"><b>${esc(i.code)}</b> · ${esc(i.cli.nombre)} · ${FIRN[i.firmaPend.tipo]}</span><button class="btn p" data-firq="${esc(i.id)}">Firmar</button><button class="btn" data-firx="${esc(i.id)}" aria-label="Quitar">✕</button></div>`).join('')}</div>`;
+}
+/* el móvil del taller abre solo el panel de firma; los demás sincronizan más a menudo mientras esperan */
+setInterval(()=>{
+  if(document.visibilityState!=='visible'||!SB)return;
+  const pend=DB.items?.some(i=>i.firmaPend);
+  if(WAT||pend)sync();
+  if(WAT&&pend&&!firmando&&!document.body.classList.contains('padopen')&&!$('#dlg')?.open){
+    const it=DB.items.find(i=>i.firmaPend&&!firmaSaltada.has(i.firmaPend.id));if(it)firmarPendiente(it,true);
+  }
+},4000);
+function avisoCola(){
+  const L=[];for(const it of DB.items)for(const q of(it.envPend||[]))L.push([it,q]);
+  if(!L.length)return'';
+  if(!WAT)return `<div class="card ambc"><b>📱 ${L.length} envío${L.length>1?'s':''} esperando en el móvil del taller</b><div class="note" style="margin-top:4px">${L.map(([it,q])=>`<a href="#" data-goto="${it.id}">${esc(it.code)}</a> (${esc(ENVN[q.k])})`).join(' · ')}</div></div>`;
+  return `<div class="card ambc"><b>📱 Para enviar por WhatsApp desde este móvil (${L.length})</b>
+    ${L.map(([it,q])=>`<div class="bar" style="margin-top:8px;align-items:center"><span style="flex:1 1 200px"><b>${esc(it.code)}</b> · ${esc(it.cli.nombre)} · ${esc(ENVN[q.k])}${q.fac?' '+esc(q.fac):''}<br><span class="note">pedido desde ${esc(q.de||'otro aparato')}, ${fdt(q.t)}</span></span><button class="btn wa" data-envq="${esc(it.id)}|${esc(q.id)}">Enviar</button><button class="btn" data-envx="${esc(it.id)}|${esc(q.id)}" aria-label="Quitar">✕</button></div>`).join('')}</div>`;
 }
 function bajar(blob,nombre){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nombre;document.body.appendChild(a);a.click();a.remove()}
 function etqDoc(it,n){
@@ -1518,11 +1678,18 @@ document.addEventListener('click',async e=>{
   const it=cur?DB.items.find(i=>i.id===cur):null;
   if(t.dataset.add){leerPresu(it);const s=ser(it);it.presu.lineas.push({t:t.dataset.add,desc:t.dataset.add==='mo'?'Mano de obra':'',cant:t.dataset.add==='mo'?'1':'1',precio:t.dataset.add==='mo'?String(s.tarifa):''});render();return}
   if(t.dataset.fac!==undefined&&it){const f=(it.facturas||[])[+t.dataset.fac],fa=t.dataset.fa;if(!f)return;
-    if(fa==='print')imprimir(facDoc(f));
-    if(fa==='share'){if(await compartirPDF(facDoc(f),'Factura '+f.num+'.pdf',facTexto(f,true)))log(it,'Factura '+f.num+' compartida en PDF')}
-    if(fa==='mail'){if(abrirMail(it.cli.email,'Factura '+f.num+' · '+DB.cfg.empresa.nombre,facTexto(f)))log(it,'Factura '+f.num+' enviada por email')}
+    if(fa==='print')verDoc(facDoc(f),'Factura '+f.num+'.pdf','Factura '+f.num);
+    if(fa==='share')await enviarWa(it,'fac',{fac:f.num});
+    if(fa==='mail')await enviarWa(it,'facMail',{fac:f.num});
     if(fa==='rect')await facRectificar(it,+t.dataset.fac);
     await save();return}
+  if(t.dataset.firq||t.dataset.firx){e.preventDefault();const xi=DB.items.find(i=>i.id===(t.dataset.firq||t.dataset.firx));if(!xi?.firmaPend)return;
+    if(t.dataset.firq){firmaSaltada.delete(xi.firmaPend.id);await firmarPendiente(xi,false);return}
+    if(await confirmar('¿Anular la petición de firma de '+xi.code+'?')){log(xi,'Petición de firma anulada');delete xi.firmaPend;await save();render()}return}
+  if(t.dataset.envq||t.dataset.envx){e.preventDefault();const[iid,qid]=(t.dataset.envq||t.dataset.envx).split('|'),xi=DB.items.find(i=>i.id===iid);if(!xi)return;const q=(xi.envPend||[]).find(z=>z.id===qid);if(!q)return;
+    if(t.dataset.envx){if(!(await confirmar('¿Quitar este envío pendiente sin enviarlo?')))return;log(xi,'Envío pendiente anulado: '+ENVN[q.k])}
+    else if(!(await ejecutarEnvio(xi,q.k,q)))return;
+    xi.envPend=xi.envPend.filter(z=>z.id!==qid);await save();render();return}
   if(t.dataset.del!==undefined){leerPresu(it);it.presu.lineas.splice(+t.dataset.del,1);render();return}
   if(t.dataset.pfirma){const p=persona(t.dataset.pfirma);if(!p)return;
     const inp=document.querySelector(`[data-pn="${CSS.escape(p.id)}"]`);if(inp)p.nombre=inp.value.trim();
@@ -1559,38 +1726,46 @@ document.addEventListener('click',async e=>{
     case'regPrint':imprimir(regDoc());break;
     case'pDado':{leerPresu(it);if(!(it.presu.lineas||[]).length){toast('Añade al menos una línea al presupuesto');break}it.presu.fecha=it.presu.fecha||V('p_fecha')||today();(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'en mano o por teléfono'});log(it,'Presupuesto dado en mano o por teléfono');await save();render();toast('Presupuesto marcado como dado');break}
     case'pResg':log(it,'Resguardo impreso');await save();imprimir(resgDoc(it));break;
+    case'firmaCancel':if(it.firmaPend&&await confirmar('¿Anular la petición de firma en el móvil?')){log(it,'Petición de firma anulada');delete it.firmaPend;await save();render()}break;
     case'firmaR':{
+      if(await firmaEnMovil(it,'R',firmaTxtR(it)))break;
       const txt=it.garantia?`${it.cli.nombre||'El cliente'} entrega en garantía el aparato ${[it.ap.tipo,it.ap.marca,it.ap.modelo].filter(Boolean).join(' ')} reparado con la entrada ${it.garantia.code} (entrada ${it.code}). Si la avería no está cubierta por la garantía, se le informará por escrito antes de darle presupuesto, sin cargo de revisión.`:`${it.cli.nombre||'El cliente'} entrega el aparato ${[it.ap.tipo,it.ap.marca,it.ap.modelo].filter(Boolean).join(' ')} (entrada ${it.code}) y está conforme con los datos del resguardo y con las condiciones generales, que ha leído.`;
       const img=await abrirPad('Firma del cliente · Resguardo '+it.code,txt);if(!img)break;
-      it.firma={img,t:new Date().toISOString()};log(it,'Firma del cliente en el resguardo');await save();render();toast('Firma guardada: ya puede imprimir el resguardo');break}
+      aplicarFirma(it,'R',img);await save();render();toast('Firma guardada: ya puede imprimir el resguardo');break}
     case'firmaRdel':if(await confirmar('¿Borrar la firma del resguardo?')){delete it.firma;log(it,'Firma del resguardo borrada');await save();render()}break;
     case'firmaP':{
       leerPresu(it);if(!(it.presu.lineas||[]).length){toast('Primero haz el presupuesto');break}
       if(!it.presu.fecha)it.presu.fecha=V('p_fecha')||today();
       const conB=bonPctOf(it)>0&&(it.cli.habitual||today()<=bonLimite(it)),k=calc(it,conB);
       const txt=`Acepto el presupuesto nº ${it.code} por un total de ${eur(k.total)} IVA incluido${k.bon?' (con bonificación del '+k.bonPct+' % en mano de obra)':''}${k.cuenta?', del que ya he abonado '+eur(k.cuenta)+' de revisión':''}.`;
+      await save();if(await firmaEnMovil(it,'P',txt,{total:k.total}))break;
       const img=await abrirPad('Aceptación del presupuesto '+it.code,txt);if(!img)break;
-      it.firmaPresu={img,t:new Date().toISOString()};it.acept={estado:'si',fecha:today(),medio:'Firma'};
-      log(it,'Cliente ACEPTA el presupuesto firmando en pantalla: '+eur(k.total));await save();render();toast('Presupuesto aceptado con firma');break}
+      aplicarFirma(it,'P',img,{total:k.total});await save();render();toast('Presupuesto aceptado con firma');break}
     case'firmaPdel':if(await confirmar('¿Borrar la firma de aceptación? La aceptación queda registrada; cámbiala en Seguimiento si hace falta.')){delete it.firmaPresu;log(it,'Firma de aceptación borrada');await save();render()}break;
     case'etq':{const n=parseInt(V('netq'))||0;
       if(!n){it.ap.etiq='0';await save();toast('0 etiquetas: no se imprime ninguna');break}it.ap.etiq=String(n);log(it,n+(n>1?' etiquetas impresas':' etiqueta impresa'));await save();imprimir(etqDoc(it,n));break}
-    case'pdfResg':compartirPDF(resgDoc(it),'Resguardo '+it.code+'.pdf','Resguardo de depósito '+it.code);break;
+    case'pdfResg':await enviarWa(it,'resg');break;
+    case'mailResg':await enviarWa(it,'resgMail');break;
     case'pGuardar':leerPresu(it);it.presu.fecha=V('p_fecha')||today();log(it,'Presupuesto guardado: '+eur(calc(it,false).total));await save();render();toast('Presupuesto guardado');break;
     case'pPrint':case'pWa':case'pMail':case'pShare':{
       leerPresu(it);it.presu.fecha=V('p_fecha')||today();
       if(!(it.presu.lineas||[]).length){toast('Añade al menos una línea al presupuesto');break}
       const reg=m=>{(it.presu.envios=it.presu.envios||[]).push({f:today(),m});log(it,'Presupuesto enviado por '+m)};
       if(a==='pPrint'){log(it,'Presupuesto impreso');imprimir(presuDoc(it))}
-      if(a==='pWa'&&abrirWa(it.cli.tel,presuTexto(it)))reg('WhatsApp');
-      if(a==='pMail'&&abrirMail(it.cli.email,'Presupuesto '+it.code+' · '+DB.cfg.empresa.nombre,presuTexto(it)))reg('email');
-      if(a==='pShare'){await compartirPDF(presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+'. Para aceptarlo, responda: ACEPTO EL PRESUPUESTO '+it.code);reg('PDF')}
+      if(a==='pWa'){await save();await enviarWa(it,'presuTxt');break}
+      if(a==='pMail'){await save();await enviarWa(it,'presuMail');break}
+      if(a==='pShare'){await save();await enviarWa(it,'presu');break}
       await save();render();break}
     case'segGuardar':{
       const prev={ac:it.acept?.estado||'pend',fa:it.fAviso||'',fe:it.fEntrega||'',fac:it.factura||'',no:it.notas||''};
       it.acept={estado:V('ac_estado'),fecha:V('ac_fecha')||(V('ac_estado')!=='pend'?today():''),medio:V('ac_medio')};
-      it.fAviso=V('fAviso');it.fEntrega=V('fEntrega');it.factura=V('factura');it.notas=V('notas');
+      const prevRep=it.fRep||'',prevPz=!!it.piezas?.on;
+      it.fRep=V('fRep');it.fAviso=V('fAviso');it.fEntrega=V('fEntrega');it.factura=V('factura');it.notas=V('notas');
+      const pzOn=V('pz_on');it.piezas=it.piezas||{};it.piezas.nota=V('pz_nota');
       const ev=[];
+      if(pzOn&&!prevPz){it.piezas.on=true;it.piezas.desde=today();delete it.piezas.hasta;ev.push('Esperando piezas'+(it.piezas.nota?': '+it.piezas.nota:''))}
+      if(!pzOn&&prevPz){it.piezas.on=false;it.piezas.hasta=today();ev.push('Piezas recibidas')}
+      if(prevRep!==it.fRep&&it.fRep){ev.push('Reparado: '+fd(it.fRep));if(it.piezas.on){it.piezas.on=false;it.piezas.hasta=it.fRep}}
       if(prev.ac!==it.acept.estado)ev.push(it.acept.estado==='si'?'Cliente ACEPTA el presupuesto'+(it.acept.medio?' ('+it.acept.medio+')':''):it.acept.estado==='no'?'Cliente RECHAZA el presupuesto':'Respuesta del cliente: pendiente');
       if(prev.fa!==it.fAviso&&it.fAviso)ev.push('Aviso de aparato listo: '+fd(it.fAviso));
       if(prev.fe!==it.fEntrega&&it.fEntrega)ev.push('Entregado al cliente: '+fd(it.fEntrega));
@@ -1598,10 +1773,12 @@ document.addEventListener('click',async e=>{
       if(prev.no!==it.notas)ev.push('Notas modificadas');
       ev.forEach(x=>log(it,x));
       await save();render();toast('Seguimiento guardado');break}
-    case'avisoWa':case'avisoMail':{
-      const ok=a==='avisoWa'?abrirWa(it.cli.tel,avisoTexto(it)):abrirMail(it.cli.email,'Su aparato '+it.code+' está listo',avisoTexto(it));
+    case'repHoy':{it.fRep=today();if(it.piezas?.on){it.piezas.on=false;it.piezas.hasta=today()}log(it,'Reparado: '+fd(it.fRep));await save();render();toast('Marcado como reparado');break}
+    case'avisoWa':if(!it.cli.tel){toast('El cliente no tiene teléfono');break}await enviarWa(it,'aviso');break;
+    case'avisoMail':{
+      const ok=a==='avisoWa'?false:abrirMail(it.cli.email,'Su aparato '+it.code+' está listo',avisoTexto(it));
       if(ok){log(it,'Aviso «listo» enviado por '+(a==='avisoWa'?'WhatsApp':'email'));if(!it.fAviso){it.fAviso=today();toast('Aviso registrado con fecha de hoy')}await save();render()}break}
-    case'facVer':imprimir(facDoc(facBorrador(it,facLeerOpt()),true));break;
+    case'facVer':verDoc(facDoc(facBorrador(it,facLeerOpt()),true),'Borrador factura '+it.code+'.pdf','Borrador de factura · sin validez');break;
     case'facEmitir':await facEmitir(it);break;
     case'libroCSV':case'libroPDF':{
       const d=V('lb_d'),h=V('lb_h');if(!d||!h||d>h){toast('Revisa las fechas');break}
@@ -1628,6 +1805,9 @@ document.addEventListener('click',async e=>{
       (DB.cfg.personal=personal()).push({id:uid(),nombre:'',firma:null});if(SB)st().cfgDirty=true;await save();render();
       const ins=document.querySelectorAll('[data-pn]');if(ins.length)ins[ins.length-1].focus();break}
     case'yoSave':YO=V('yo');await idbSet('yo',YO);toast(persona(YO)?'Este aparato es de '+persona(YO).nombre:'En este aparato se elige la persona en cada entrada');render();break;
+    case'waSave':{const soy=V('wa_soy');WAT=soy;await idbSet('waTaller',soy);if($('#wa_pref')){WAPREF=V('wa_pref');await idbSet('waPref',WAPREF)}if($('#fir_pref')){FIRPREF=V('fir_pref');await idbSet('firPref',FIRPREF)}
+      if(soy){if(!DEVN){toast('Pon antes un nombre a este aparato (arriba)');WAT=false;await idbSet('waTaller',false);render();break}DB.cfg.waMovil=DEVN}else if(DB.cfg.waMovil===DEVN)DB.cfg.waMovil='';
+      if(SB)st().cfgDirty=true;await save();render();toast('Guardado');break}
     case'devSave':DEVN=V('dev_name');await idbSet('dev',DEVN);toast('Nombre guardado: '+quien());render();break;
     case'sbConn':await cloudConnect();break;
     case'sbOut':await cloudLogout();break;
@@ -1637,7 +1817,7 @@ document.addEventListener('click',async e=>{
 });
 $('#fs').addEventListener('click',()=>{if(dirty&&fileH)writeFile(true)});
 
-window.__t={reg:()=>regDoc(),etq:(id,n)=>etqDoc(DB.items.find(i=>i.id===id),n),resgDoc:id=>resgDoc(DB.items.find(i=>i.id===id)),presuDoc:id=>presuDoc(DB.items.find(i=>i.id===id)),cur:()=>cur};
+window.__t={reg:()=>regDoc(),etq:(id,n)=>etqDoc(DB.items.find(i=>i.id===id),n),resgDoc:id=>resgDoc(DB.items.find(i=>i.id===id)),presuDoc:id=>presuDoc(DB.items.find(i=>i.id===id)),cur:()=>cur,db:()=>DB,render:()=>render()};
 load().then(()=>{render();setTimeout(copiaAuto,1500)});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(e=>console.log(e));
