@@ -395,7 +395,8 @@ function migrateCfg3(c){ // v3: sin bonificación, tarifa única 50 € + IVA, T
 /* ---------- lógica ---------- */
 const ser=it=>DB.cfg.ser[it.serie]||DB.cfg.ser.G;
 const GAR_MESES=3;
-const garHasta=it=>it.fEntrega?addM(it.fEntrega,GAR_MESES):'';
+const GX=()=>({meses:num(DB.cfg.garExt?.meses)||3,precio:num(DB.cfg.garExt?.precio)||60.5});
+const garHasta=it=>it.fEntrega?addM(it.fEntrega,GAR_MESES+(num(it.garExt?.meses)||0)):'';
 const garCubre=it=>it.garantia?.cubre||'';
 function siguienteR(orig){
   const n=DB.items.filter(i=>i.garantia?.de===orig.id).length;
@@ -779,8 +780,9 @@ function totHTML(it){
   const tot=calcA(it).total;
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
-const APP_VER='v23',APP_FECHA='06/12/2026';
+const APP_VER='v24',APP_FECHA='06/12/2026';
 const NOVEDADES=[
+ ['v24','07/12/2026',['Ampliación de garantía: +3 meses por 60,50 € (configurable), en la factura y tenida en cuenta en las vueltas en garantía.','El resguardo imprime solo las opciones elegidas.']],
  ['v23','07/12/2026',['Responder al cliente: respuestas preparadas a las preguntas habituales (presupuesto, plazo, garantía, horario, ubicación, aparcar…) con los datos de cada entrada, por WhatsApp o desde el móvil del taller.','Anotar en el historial lo que dice el cliente.','Respuestas propias, horario y texto de aparcar editables en Ajustes.']],
  ['v22','07/12/2026',['Fondo más visible.','Ajustes → «Empezar de cero»: borra todas las entradas de prueba en todos los aparatos y reinicia la numeración.']],
  ['v21.1','07/12/2026',['Condiciones del resguardo: la revisión se descuenta «si se efectúa la reparación».']],
@@ -940,6 +942,7 @@ function vHelp(){
     <li><b>Una factura emitida no se puede cambiar ni borrar.</b> Si hay un error: «Rectificar…», escribe el motivo y se emite una rectificativa que la anula; después haces la correcta. Las entradas con facturas tampoco se pueden borrar.</li>
     <li><b>Enviar:</b> «PDF / WhatsApp» abre compartir con el PDF; «Email» manda los datos.</li>
     <li><b>Gestoría:</b> Registro → «Libro de facturas emitidas»: elige fechas (por defecto, el trimestre) y descarga el libro (se abre con Excel) y un PDF con todas las facturas.</li>
+    <li><b>Ampliación de garantía:</b> en la tarjeta «Factura», «➕ Ampliar garantía +3 meses (60,50 €)» antes de emitirla. Se añade como línea de la factura, que incluye las condiciones obligatorias de la garantía comercial (garante, duración, cómo usarla y que no afecta a la garantía legal). La app la tiene en cuenta al hacer una entrada en garantía (R). Precio y meses, en Ajustes → General.</li>
     <li><b>Desde cuándo:</b> Ajustes → «Facturación con la app desde» (1 de enero de 2027). Antes solo se ve el borrador.</li></ul>
     <div class="ojo">La app factura según el reglamento de facturación. Verifactu (envío a Hacienda) se exigirá más adelante; antes de esa fecha habrá que adaptar la app o pasar a un programa homologado.</div>`)}
   ${sec('copias','Copias de seguridad',`<ul>
@@ -1107,7 +1110,7 @@ function vCfg(){
     <label class="w2">Respuestas propias (una por línea: Pregunta | Respuesta). Puedes usar {nombre}, {codigo} y {aparato}.<textarea id="r_pro" style="min-height:90px" placeholder="¿Recogéis a domicilio? | De momento no hacemos recogida a domicilio, lo sentimos.">${esc(c.respuestas||'')}</textarea></label></div>
     <p class="note">La dirección y el enlace de Google Maps salen de los datos de la empresa.</p></div>
   <div class="card"><h3>General</h3><div class="grid">
-    ${F('g_iva','IVA (%)',c.iva,'inputmode="decimal"')}${F('g_alm','Almacenaje €/día',c.alm,'inputmode="decimal"')}${F('g_almG','Almacenaje aparato grande €/día',c.almGrande,'inputmode="decimal"')}${F('g_val','Validez del presupuesto (días)',c.validez,'inputmode="numeric"')}${F('g_facIni','Facturación con la app desde',c.facInicio||'2027-01-01','type="date"')}</div></div>
+    ${F('g_iva','IVA (%)',c.iva,'inputmode="decimal"')}${F('g_alm','Almacenaje €/día',c.alm,'inputmode="decimal"')}${F('g_almG','Almacenaje aparato grande €/día',c.almGrande,'inputmode="decimal"')}${F('g_val','Validez del presupuesto (días)',c.validez,'inputmode="numeric"')}${F('g_facIni','Facturación con la app desde',c.facInicio||'2027-01-01','type="date"')}${F('g_gxM','Ampliación de garantía: meses',c.garExt?.meses||3,'inputmode="numeric"')}${F('g_gxP','Ampliación de garantía: precio (€ IVA incl.)',c.garExt?.precio??60.5,'inputmode="decimal"')}</div></div>
   <div class="card"><h3>Etiquetas<button class="hl" data-help="etiquetas" aria-label="Ayuda">?</button></h3><div class="grid">
     ${F('t_w','Largo de la etiqueta (mm)',c.etq?.w??54,'inputmode="decimal"')}${F('t_h','Alto de la etiqueta (mm)',c.etq?.h??17,'inputmode="decimal"')}</div>
     <p class="note">Brother QL-800 con rollo DK-11204: 54 × 17 mm. Con rollo DK-11209: 62 × 29 mm.</p></div>
@@ -1249,7 +1252,7 @@ function resgHalf(it,copia,empresa){
   return `<div class="half">${empresa?'':'<span class="cut">✂ cortar por aquí</span>'}
   <div class="hd">${LOGO}<div class="co">${empresaHTML()}</div>
     <div class="tt"><h1>RESGUARDO DE DEPÓSITO${it.garantia?' · GARANTÍA':''}</h1><div class="cp">${copia}</div>
-    ${it.garantia?`<div style="font-size:7.5pt;margin-top:1mm">Garantía de <b>${esc(it.garantia.code)}</b> · recogido ${fd(it.garantia.fRecogida)}${it.garantia.factura?' · fra. '+esc(it.garantia.factura):''}</div>`:`<div style="font-size:7.5pt;margin-top:1mm">Serie: ${bx(it.serie==='TM')}TM Thermomix &nbsp;${bx(it.serie==='G')}G General</div>`}
+    ${it.garantia?`<div style="font-size:7.5pt;margin-top:1mm">Garantía de <b>${esc(it.garantia.code)}</b> · recogido ${fd(it.garantia.fRecogida)}${it.garantia.factura?' · fra. '+esc(it.garantia.factura):''}</div>`:`<div style="font-size:7.5pt;margin-top:1mm">Serie: ${it.serie==='TM'?'TM (Thermomix, placas y superautomáticas)':'G (general)'}</div>`}
     <div class="num">Nº entrada <span class="nv">${esc(it.code)}</span></div><div class="num">Fecha recepción <i class="dv">${fd(it.fRec)}</i></div></div></div>
   <div class="sec"><h2>Cliente</h2>
     <div class="row">${fv('Nombre y apellidos / Razón social',c.nombre,'w3')}${fv('DNI / NIE / CIF',c.dni)}</div>
@@ -1261,15 +1264,19 @@ function resgHalf(it,copia,empresa){
     <div class="row">${fv('Estado visible: daños, golpes, rayas, faltas',a.estado)}</div>
     <div class="row">${fv('Avería o defecto indicado por el cliente / servicio solicitado',a.averia,'tall')}</div></div>
   <div class="sec"><h2>Opciones del cliente</h2>
-    <div class="opts ck"><div>
-      <span>${bx(o.presu)}Solicito presupuesto previo por escrito</span><br>
-      <span>${bx(!!o.renuncia)}Renuncio al presupuesto y autorizo la reparación hasta <i class="ln">${esc(o.renuncia)}</i> € IVA incl.</span><br>
-      <span>${bx(o.usadas)}Autorizo piezas compatibles</span> &nbsp; <span>${bx(o.digital)}Documentos en PDF</span><br>
-      <span>${bx(o.pruebas)}Autorizo pruebas que puedan alterar el aparato o su avería</span></div>
-      <div>Quiero las piezas sustituidas: <span>${bx(o.piezas==='si')}Sí</span><br>
-      Avisos por: <span>${bx(o.avisos?.includes('tel'))}Llamada</span><span>${bx(o.avisos?.includes('wa'))}WhatsApp</span><span>${bx(o.avisos?.includes('email'))}Email</span><br>
-      Revisión <i class="ln" style="width:9mm">${num(o.rev)?esc(String(o.rev).replace('.',',')):'0'}</i> € pagada: <span>${bx(o.revPago==='efectivo')}Efectivo</span><span>${bx(o.revPago==='tarjeta')}Tarjeta</span><span>${bx(o.revPago==='transferencia')}Transf.</span></div></div>
-    <div class="ck">Fecha prevista del presupuesto: <i class="ln" style="width:24mm">${fd(o.fPrevPresu)}</i> &nbsp; Gran aparato: <span>${bx(o.grande)}Sí</span><span>${bx(!o.grande)}No</span> &nbsp; <b>Abierto o manipulado antes:</b> <span>${bx(a.manip==='si')}Sí</span><span>${bx(a.manip!=='si')}No consta</span></div></div>
+    <div class="opts ck">${(()=>{const L=[];
+      if(o.presu)L.push('Solicito presupuesto previo por escrito'+(o.fPrevPresu?' (previsto: '+fd(o.fPrevPresu)+')':''));
+      if(o.renuncia)L.push('Renuncio al presupuesto y autorizo la reparación hasta <b>'+esc(String(o.renuncia).replace('.',','))+' €</b> IVA incl.');
+      if(o.usadas)L.push('Autorizo piezas compatibles');
+      if(o.pruebas)L.push('Autorizo pruebas que puedan alterar el aparato o su avería');
+      if(o.piezas==='si')L.push('Quiero las piezas sustituidas');
+      if(o.digital)L.push('Documentos en PDF por WhatsApp/email');
+      const av=[['tel','llamada'],['wa','WhatsApp'],['email','email']].filter(([k])=>o.avisos?.includes(k)).map(x=>x[1]);
+      if(av.length)L.push('Avisos por '+av.join(', '));
+      if(num(o.rev))L.push('Revisión '+eur(num(o.rev))+(o.revPago?' pagada: '+({efectivo:'efectivo',tarjeta:'tarjeta',transferencia:'transferencia'}[o.revPago]||esc(o.revPago)):' (pendiente de pago)'));
+      if(o.grande)L.push('Gran aparato');
+      if(a.manip==='si')L.push('<b>Abierto o manipulado antes</b>');
+      return L.map(t=>`<span>${bx(true)}${t}</span>`).join('');})()}</div></div>
   <div class="ft">${empresa?`<div class="ctl"><b>CONTROL INTERNO</b><br>Presupuesto <i class="ln"></i> € · comunicado el <i class="ln"></i><br>Aceptado <i class="bx"></i>sí <i class="bx"></i>no · el <i class="ln"></i> por <i class="ln"></i><br>Aviso “listo” <i class="ln"></i> · Entregado <i class="ln"></i><br>Factura nº <i class="ln" style="width:22mm"></i></div>`
     :`<div class="note"><b>Guarde este resguardo:</b> es necesario para recoger el aparato o el presupuesto. Revisión a cuenta, descontada si se repara. Garantía de la reparación: 3 meses. Almacenaje desde 1 mes después del aviso. Hojas de reclamaciones a su disposición.</div>`}
     <div class="sig"><span class="d">Conforme con los datos y con las condiciones generales del dorso, que he leído.</span>${sigOk(it.firma)?`<img class="sgi" src="${esc(it.firma.img)}" alt="Firma">`:''}<span class="l">Firma del cliente${sigOk(it.firma)?' · '+fdt(it.firma.t):''}</span></div>
@@ -1319,6 +1326,7 @@ function facLineas(it,conAlm){
   }else if(num(it.op.rev)>0&&ac!=='si'){
     const b=r2(num(it.op.rev)/iva);L.push({desc:'Revisión y elaboración de presupuesto'+(ac==='no'?' (presupuesto no aceptado)':''),cant:1,ud:'',precio:b,imp:b});
   }
+  if(it.garExt&&ac==='si'&&L.length){const b=r2(num(it.garExt.precio)/iva);L.push({desc:'Ampliación de garantía comercial: +'+it.garExt.meses+' meses (total '+(GAR_MESES+num(it.garExt.meses))+' meses desde la recogida)',cant:1,ud:'',precio:b,imp:b})}
   const a=almacenaje(it);
   if(conAlm&&a.importe>0){const b=r2(a.importe/iva);L.push({desc:'Almacenaje: '+a.dias+' días × '+eur(a.rate)+' (IVA incl.)',cant:1,ud:'',precio:b,imp:b})}
   return L;
@@ -1335,7 +1343,7 @@ function facBorrador(it,opt={}){
   const L=facLineas(it,opt.alm!==false),cu=it.op.revPago&&L.length?num(it.op.rev):0,k=facCalc(L,cu),t=facTipo(it,k.total),e=DB.cfg.empresa;
   return{serie:t.tipo==='completa'?'F':'FS',tipo:t.tipo,num:'',fecha:today(),fOper:opt.fOper||it.fEntrega||today(),pago:opt.pago||'',
     emisor:{nombre:e.nombre,cif:e.cif,dir:e.dir,cp:e.cp},cliente:{nombre:it.cli.nombre,nif:it.cli.dni,dom:it.cli.dom,cp:it.cli.cp},
-    entrada:it.code,aparato:apTxt(it.ap)+(it.ap.nserie?' · S/N '+it.ap.nserie:''),
+    garExt:it.garExt?{...it.garExt}:null,entrada:it.code,aparato:apTxt(it.ap)+(it.ap.nserie?' · S/N '+it.ap.nserie:''),
     lineas:L,...k,cuentaTxt:cu?'Pagado a cuenta al dejar el aparato ('+fd(it.fRec)+')':'',_t:t};
 }
 const FAC_TIT={completa:'FACTURA',simplificada:'FACTURA SIMPLIFICADA',rectificativa:'FACTURA RECTIFICATIVA'};
@@ -1353,7 +1361,7 @@ function facDoc(f,borrador){
   <tr class="b"><td>TOTAL${f.tipo==='simplificada'?' (IVA incluido)':''}</td><td class="n">${eur(f.total)}</td></tr>
   ${f.cuenta?`<tr><td>${esc(f.cuentaTxt)}</td><td class="n">−${eur(f.cuenta)}</td></tr><tr class="b"><td>Importe pagado al recoger</td><td class="n">${eur(f.pagar)}</td></tr>`:''}</table></div>
   ${f.pago?`<p>Forma de pago: <b>${esc(f.pago)}</b></p>`:''}
-  <div class="pie">${neg?'':'Garantía de la reparación: 3 meses desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado.<br>'}${esc(e.nombre)} · NIF ${esc(e.cif)}. Los datos del cliente se tratan según la información de protección de datos del resguardo de depósito.</div>
+  <div class="pie">${neg?'':f.garExt?`<b>Garantía: ${GAR_MESES} meses legales + ${f.garExt.meses} meses de ampliación comercial contratada, en total hasta el ${fd(addM(f.fOper||f.fecha,GAR_MESES+num(f.garExt.meses)))}</b>, desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado. Garante: ${esc(e.nombre)}, ${esc(e.dir)}, ${esc(e.cp)}. Para usarla, presente esta factura en nuestro taller. La ampliación es una garantía comercial adicional y no afecta a sus derechos legales de garantía, que son independientes y gratuitos.<br>`:'Garantía de la reparación: 3 meses desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado.<br>'}${esc(e.nombre)} · NIF ${esc(e.cif)}. Los datos del cliente se tratan según la información de protección de datos del resguardo de depósito.</div>
   </div>`]};
 }
 function facTexto(f,pdf){
@@ -1369,7 +1377,8 @@ function facCard(it){
   const fs=it.facturas||[],act=facActiva(it),bor=facBorrador(it,{}),t=bor._t,ini=facInicio(),antes=today()<ini;
   const lista=fs.map((f,i)=>`<li style="margin:6px 0"><b>${esc(f.num)}</b> · ${FAC_TIT[f.tipo].toLowerCase()} · ${fd(f.fecha)} · <b>${eur(f.total)}</b>${f.anulada?' · <span class="alm">rectificada por '+esc(f.anulada)+'</span>':''}
     <div class="bar" style="margin-top:4px"><button class="btn" data-fac="${i}" data-fa="print">👁 Ver / imprimir</button><button class="btn wa" data-fac="${i}" data-fa="share">PDF / WhatsApp</button><button class="btn" data-fac="${i}" data-fa="mail">Email</button>${f.serie!=='FR'&&!f.anulada?`<button class="btn d" data-fac="${i}" data-fa="rect">Rectificar…</button>`:''}</div></li>`).join('');
-  let nueva='';
+  let nueva='';const gx=GX();
+  const gxBtn=garCubre(it)==='si'||it.garantia?'':it.garExt?`<div class="bar" style="margin:0 0 8px;align-items:center"><span>✅ <b>Garantía ampliada +${it.garExt.meses} meses</b> (${eur(it.garExt.precio)})${it.fEntrega?' · cubre hasta el '+fd(garHasta(it)):''}</span>${act?'':'<button class="btn" data-act="garExtQuitar">Quitar</button>'}</div>`:act?'':`<div class="bar" style="margin:0 0 8px"><button class="btn" data-act="garExt">➕ Ampliar garantía +${gx.meses} meses (${eur(gx.precio)})</button></div>`;
   if(!act){
     if(!bor.lineas.length)nueva=`<p class="note">${garCubre(it)==='si'?'Reparación en garantía cubierta: no se factura.':'Nada que facturar todavía: el presupuesto no está aceptado o no tiene líneas, y no hay revisión cobrada.'}</p>`;
     else{
@@ -1384,7 +1393,7 @@ function facCard(it){
     }
   }
   return `<div class="card"><h3>Factura<button class="hl" data-help="facturas" aria-label="Ayuda">?</button></h3>
-    ${fs.length?`<ul style="padding-left:18px;margin:0 0 8px">${lista}</ul>`:''}${nueva}</div>`;
+    ${gxBtn}${fs.length?`<ul style="padding-left:18px;margin:0 0 8px">${lista}</ul>`:''}${nueva}</div>`;
 }
 function facLeerOpt(){return{fOper:V('fa_fOper')||today(),pago:V('fa_pago'),alm:$('#fa_alm')?V('fa_alm'):true}}
 async function facEmitir(it){
@@ -1541,7 +1550,7 @@ function respBase(it){
   return[
     ['incluye','¿Qué incluye el presupuesto?',lin?`El presupuesto ${it.code} incluye:\n${lin}\nTotal: ${eur(k.total)} con IVA incluido${it.op.revPago&&rev?`. Los ${eur(rev)} de la revisión que ya pagó se descuentan, así que al recoger pagaría ${eur(r2(k.total-rev))}`:''}.`:'Aún estamos preparando el presupuesto; se lo enviamos en cuanto lo tengamos.'],
     ['plazo','¿Cuánto tarda la reparación?',it.piezas?.on?`Estamos esperando una pieza${it.piezas.nota?' ('+it.piezas.nota+')':''}, pedida el ${fd(it.piezas.desde)}. En cuanto llegue lo reparamos y le avisamos.`:it.fRep?`Ya está reparado desde el ${fd(it.fRep)}. Le avisamos para que pueda pasar a recogerlo.`:`Una vez aceptado el presupuesto, lo reparamos en el menor tiempo posible y le avisamos en cuanto esté listo. Si hiciera falta pedir alguna pieza, se lo diríamos.`],
-    ['garantia','¿Qué garantía tiene?','La reparación tiene 3 meses de garantía desde el día que recoge el aparato, sobre las piezas cambiadas y el trabajo realizado. Guarde la factura: indica la fecha de recogida.'],
+    ['garantia','¿Qué garantía tiene?',`La reparación tiene 3 meses de garantía desde el día que recoge el aparato, sobre las piezas cambiadas y el trabajo realizado. Guarde la factura: indica la fecha de recogida.${it.garExt?' Además ha contratado la ampliación de '+it.garExt.meses+' meses.':' Si lo desea, puede ampliarla '+GX().meses+' meses más por '+eur(GX().precio)+'.'}`],
     ['piezas','¿Son piezas originales?',it.op.usadas?'Nos autorizó a usar piezas compatibles: son de calidad equivalente y más económicas, y tienen la misma garantía de 3 meses.':'Usamos piezas originales. Si prefiere piezas compatibles, más económicas y con la misma garantía, díganoslo y le pasamos el presupuesto con ellas.'],
     ['noacepto','¿Y si no acepto el presupuesto?',rev?`Solo se cobra la revisión de ${eur(rev)}${it.op.revPago?', que ya pagó':''}. Puede pasar a recoger el aparato tal como lo dejó.`:'No tiene ningún coste. Puede pasar a recoger el aparato tal como lo dejó.'],
     ['validez','¿Hasta cuándo vale el presupuesto?',`El presupuesto es válido hasta el ${fd(val)} (${DB.cfg.validez} días).`],
@@ -1851,6 +1860,9 @@ document.addEventListener('click',async e=>{
       if(ok){log(it,'Aviso «listo» enviado por '+(a==='avisoWa'?'WhatsApp':'email'));if(!it.fAviso){it.fAviso=today();toast('Aviso registrado con fecha de hoy')}await save();render()}break}
     case'responder':await abrirRespuesta(it);break;
     case'anotar':await anotarCliente(it);break;
+    case'garExt':{const gx=GX();if(!(await confirmar(`¿El cliente contrata la ampliación de garantía de ${gx.meses} meses por ${eur(gx.precio)} (IVA incluido)? Se añadirá a la factura.`)))break;
+      it.garExt={meses:gx.meses,precio:gx.precio,f:today()};log(it,'Contrata ampliación de garantía +'+gx.meses+' meses: '+eur(gx.precio));await save();render();break}
+    case'garExtQuitar':if(facActiva(it)){toast('Ya está facturada');break}delete it.garExt;log(it,'Ampliación de garantía anulada');await save();render();break;
     case'facVer':verDoc(facDoc(facBorrador(it,facLeerOpt()),true),'Borrador factura '+it.code+'.pdf','Borrador de factura · sin validez');break;
     case'facEmitir':await facEmitir(it);break;
     case'libroCSV':case'libroPDF':{
@@ -1876,7 +1888,7 @@ document.addEventListener('click',async e=>{
       const c=DB.cfg;if($('#g_festivos')){c.festivos=V('g_festivos');for(const k in festCache)delete festCache[k]}c.empresa={nombre:V('e_nombre'),cif:V('e_cif'),dir:V('e_dir'),cp:V('e_cp'),tel:V('e_tel'),tel2:V('e_tel2'),email:V('e_email')};
       for(const k of['TM','G']){const s=c.ser[k];s.nombre=V('s_'+k+'_nombre');s.tarifa=num(V('s_'+k+'_tarifa'));s.bonif=0;s.min=num(V('s_'+k+'_min'))||s.min||15;s.rev=num(V('s_'+k+'_rev'));DB.cont[k].n=Math.max(0,parseInt(V('s_'+k+'_n'))||0)}
       document.querySelectorAll('[data-pn]').forEach(e=>{const p=persona(e.dataset.pn);if(p)p.nombre=e.value.trim()});
-      c.etq={w:num(V('t_w'))||54,h:num(V('t_h'))||17};c.iva=num(V('g_iva'));c.alm=num(V('g_alm'));c.almGrande=num(V('g_almG'));c.validez=parseInt(V('g_val'))||30;if($('#r_hor')){c.horario=V('r_hor').trim();c.aparcar=V('r_apa').trim();c.respuestas=V('r_pro')}if($('#g_facIni'))c.facInicio=V('g_facIni')||'2027-01-01';
+      c.etq={w:num(V('t_w'))||54,h:num(V('t_h'))||17};c.iva=num(V('g_iva'));c.alm=num(V('g_alm'));c.almGrande=num(V('g_almG'));c.validez=parseInt(V('g_val'))||30;if($('#r_hor')){c.horario=V('r_hor').trim();c.aparcar=V('r_apa').trim();c.respuestas=V('r_pro')}if($('#g_facIni'))c.facInicio=V('g_facIni')||'2027-01-01';if($('#g_gxM'))c.garExt={meses:parseInt(V('g_gxM'))||3,precio:num(V('g_gxP'))||60.5};
       if(SB){st().cfgDirty=true;if(cloudOn()){const y=new Date().getFullYear();for(const k of['TM','G'])if(DB.cont[k].year===y)await SB.from('sat_counters').upsert({serie:k,year:y,n:DB.cont[k].n})}}
       await save();render();toast('Ajustes guardados');break}
     case'copiaYa':await hacerCopia(true);break;
