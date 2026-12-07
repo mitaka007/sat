@@ -77,3 +77,22 @@ revoke all on sat_items, sat_config, sat_counters, sat_fotos from anon;
 
 revoke all on function sat_next_code(text) from anon, public;
 grant execute on function sat_next_code(text) to authenticated;
+
+-- ───────── Cartel exterior (panel LED MASMASTERS) ─────────
+-- La app escribe aquí lo que debe mostrar el cartel; el cartel (ESP32) solo lo lee.
+create table if not exists cartel (
+  id         int primary key default 1,
+  data       jsonb not null,
+  updated_at timestamptz not null default now()
+);
+drop trigger if exists cartel_touch on cartel;
+create trigger cartel_touch before insert or update on cartel for each row execute function sat_touch();
+alter table cartel enable row level security;
+drop policy if exists cartel_leer on cartel;
+drop policy if exists cartel_escribir on cartel;
+-- Cualquiera con la clave publicable puede LEER el cartel (lo que se ve en la calle); solo la app con sesión puede cambiarlo.
+create policy cartel_leer     on cartel for select to anon, authenticated using (true);
+create policy cartel_escribir on cartel for all    to authenticated using (true) with check (true);
+grant select on cartel to anon;
+grant select, insert, update, delete on cartel to authenticated;
+revoke insert, update, delete on cartel from anon;
