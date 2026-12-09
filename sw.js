@@ -1,6 +1,6 @@
 // Copia local de la app para que funcione sin conexión.
 // Cambia VERSION cada vez que subas una versión nueva de index.html.
-const VERSION = 'sat-v31';
+const VERSION = 'sat-v34';
 const FILES = ['./', './index.html', './privacidad.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

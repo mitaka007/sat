@@ -96,3 +96,17 @@ create policy cartel_escribir on cartel for all    to authenticated using (true)
 grant select on cartel to anon;
 grant select, insert, update, delete on cartel to authenticated;
 revoke insert, update, delete on cartel from anon;
+
+-- ───────── Usados: compra a particulares y venta en REBU ─────────
+create table if not exists sat_usados (
+  id         text primary key,
+  data       jsonb not null,
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+drop trigger if exists sat_usados_touch on sat_usados;
+create trigger sat_usados_touch before insert or update on sat_usados for each row execute function sat_touch();
+create index if not exists sat_usados_upd on sat_usados (updated_at);
+alter table sat_usados enable row level security;
+drop policy if exists sat_usados_auth on sat_usados;
+create policy sat_usados_auth on sat_usados for all to authenticated using (true) with check (true);
