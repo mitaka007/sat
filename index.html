@@ -129,6 +129,33 @@ body.diosOn .diosT{display:inline}
 .help .b{padding:4px 16px 14px;max-width:72ch}.help li{margin-bottom:6px}.help h4{margin:14px 0 4px}
 .help .tip{background:var(--acc2);border-radius:8px;padding:8px 12px;margin:8px 0}
 .help .ojo{background:var(--warnbg);border-radius:8px;padding:8px 12px;margin:8px 0}
+body:not(.diosOn) nav button[data-dios]{display:none}
+nav button[data-dios]{border-color:#ff8a80}
+.pc{background:linear-gradient(#3a4045,#2b3034);border:3px solid #1c2023;border-radius:14px;padding:14px;color:#e8eaec;box-shadow:inset 0 0 0 1px #4a5157}
+.pc h2{margin:0 0 4px;color:#fff;letter-spacing:.06em;text-transform:uppercase;font-size:18px}
+.pc .sub{font-size:12px;color:#aeb5ba;margin-bottom:12px}
+.pcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.pm{background:#dfe2e0;color:#1c2023;border-radius:8px;padding:10px;border:2px solid #9aa09d;box-shadow:inset 0 2px 0 #fff,0 3px 0 #15181a;position:relative}
+.pm::before,.pm::after{content:"";position:absolute;top:6px;width:7px;height:7px;border-radius:50%;background:radial-gradient(#8d938f,#5a605c)}
+.pm::before{left:6px}.pm::after{right:6px}
+.pm .lab{background:#16181a;color:#fff;font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;text-align:center;border-radius:4px;padding:5px 6px;margin:4px 10px 8px}
+.pm .st{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin:6px 2px}
+.led{width:14px;height:14px;flex:0 0 14px;border-radius:50%;border:2px solid #333;background:#555}
+.led.v{background:#2ecc40;box-shadow:0 0 8px #2ecc40}.led.r{background:#ff3b30;box-shadow:0 0 8px #ff3b30}
+.led.a{background:#ffb300;box-shadow:0 0 8px #ffb300}.led.z{background:#2f7bff;box-shadow:0 0 8px #2f7bff}
+.led.off{background:#5b6166}
+.pbs{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+.pb{font:inherit;font-weight:800;font-size:13px;min-width:64px;min-height:56px;border-radius:50%/40%;border:3px solid #222;cursor:pointer;color:#fff;background:radial-gradient(circle at 40% 30%,#8a9095,#4b5155);box-shadow:0 4px 0 #111;padding:6px 10px}
+.pb:active{transform:translateY(3px);box-shadow:0 1px 0 #111}
+.pb.g{background:radial-gradient(circle at 40% 30%,#6fdc7a,#1d8a2b)}.pb.r{background:radial-gradient(circle at 40% 30%,#ff7b72,#b3140b)}
+.pb.y{background:radial-gradient(circle at 40% 30%,#ffe082,#c79100);color:#1c1c1c}
+.pb[disabled]{opacity:.55;cursor:not-allowed}
+.lamps{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.lamps .st{margin:2px}
+.meter{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.meter div{background:#101314;color:#7dffa0;font-family:ui-monospace,Consolas,monospace;border-radius:4px;padding:6px;text-align:center;font-size:12px}
+.meter b{display:block;font-size:20px}
+.pm .ni{font-size:11px;color:#5d6468;text-align:center;margin-top:8px}
 @media(max-width:600px){header{position:static}nav{width:100%}nav button{flex:1 1 auto;padding:8px 8px;font-size:15px}}
 .help details{scroll-margin-top:90px}
 .hist{list-style:none;margin:0;padding:0}.hist li{display:grid;grid-template-columns:92px 1fr;gap:0 10px;padding:7px 0;border-bottom:1px solid var(--line)}
@@ -163,11 +190,11 @@ dialog::backdrop{background:#0007}
   <nav>
     <button data-v="list" class="on">Entradas</button>
     <button data-v="new">+ Nueva entrada</button>
-    <button data-v="cfg">Ajustes</button>
     <button data-v="board">Tablero</button>
-    <button data-v="reg">Registro</button>
-    <button data-v="usados">Usados</button>
-    <button data-v="cartel">Cartel</button>
+    <button data-v="control">🎛 Control</button>
+    <button data-v="usados" data-dios>Usados</button>
+    <button data-v="reg" data-dios>Registro</button>
+    <button data-v="cfg" data-dios>Ajustes</button>
     <button data-v="help">Ayuda</button>
   </nav>
 </header>
@@ -527,7 +554,7 @@ const fdt=iso=>{const d=new Date(iso);return isNaN(d)?'':pad(d.getDate())+'/'+pa
 
 /* ---------- vistas ---------- */
 let garDraft=null,view='list',cur=null,q='',fEst='abiertos',helpSec='',rEst='todos',rQ='',rMes='';
-function go(v,id){if(v==='cartel'&&view!=='cartel'){CART=null;cartPub=null}view=v;cur=id||null;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v||(v==='edit'&&b.dataset.v==='new'&&!id)));render();scrollTo(0,0)}
+function go(v,id){if(v==='cartel'&&view!=='cartel'){CART=null;cartPub=null}view=v;cur=id||null;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v||(v==='cartel'&&b.dataset.v==='control')||(v==='edit'&&b.dataset.v==='new'&&!id)));render();scrollTo(0,0)}
 function render(){{const vr=document.getElementById("ver");if(vr&&!vr.textContent)vr.textContent=APP_VER}
   const m=$('#main');
   if(view==='list')m.innerHTML=vList();
@@ -536,7 +563,8 @@ function render(){{const vr=document.getElementById("ver");if(vr&&!vr.textConten
   else if(view==='cfg')m.innerHTML=vCfg();
   else if(view==='reg')m.innerHTML=vReg();
   else if(view==='board')m.innerHTML=vBoard();
-  else if(view==='cartel'){m.innerHTML=vCartel();cartIniciar()}
+  else if(view==='cartel'){m.innerHTML='<div class="bar" style="margin-bottom:8px"><button class="btn" data-go="control">← Panel de control</button></div>'+vCartel();cartIniciar()}
+  else if(view==='control')m.innerHTML=vControl();
   else if(view==='usados')m.innerHTML=vUsados();
   else if(view==='usadoNuevo')m.innerHTML=vUsadoNuevo();
   else if(view==='usado'){m.innerHTML=vUsado();uAvisoVenta(USD().find(x=>x.id===curU))}
@@ -1629,8 +1657,40 @@ function totHTML(it){
   const tot=calcA(it).total;
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
-const APP_VER='v34',APP_FECHA='09/12/2026';
+/* ---------- Panel de control del local (estilo cuadro de máquina) ----------
+   De momento solo el cartel está conectado. Persiana, ventilación, luz, alarma y aire
+   esperan su módulo (Shelly / ESP32): los mandos se activarán al instalarlos. */
+const CTRL_MODS={persiana:'Shelly Plus 2PM (modo persiana)',vent:'contactor + Shelly Plus 1',luz:'Shelly Plus 1',alarma:'ESP32 al bus Keybus o Envisalink',aire:'sensor de calidad del aire'};
+function vControl(){
+  const c=(DB.cfg&&DB.cfg.cartel)||{},nube=cloudOn();
+  let cartSt='Horario automático',cartLed='v';
+  if(c.modo==='mensaje'){cartSt='Mensaje: '+esc(c.titulo||'');cartLed='a'}
+  if(c.modo==='mensaje'&&c.hasta&&new Date(c.hasta)<new Date()){cartSt='Mensaje caducado → horario';cartLed='v'}
+  const ni=k=>`<div class="ni">Sin instalar · ${CTRL_MODS[k]}</div>`;
+  const st=(l,t)=>`<div class="st"><span class="led ${l}"></span>${t}</div>`;
+  return `<div class="pc"><h2>🎛 Panel de control · Local</h2><div class="sub">C/ Almazora, 42 · ${nube?'Nube conectada':'⚠ Nube sin conectar'}</div><div class="pcg">
+  <div class="pm"><div class="lab">Cartel exterior</div>${st(nube?cartLed:'off',cartSt)}
+    <div class="pbs"><button class="pb g" data-go="cartel">ABRIR</button></div></div>
+  <div class="pm"><div class="lab">Persiana</div>${st('off','Posición: —')}
+    <div class="pbs"><button class="pb" data-ctl="persiana:subir">▲<br>SUBIR</button><button class="pb r" data-ctl="persiana:parar">■<br>PARAR</button><button class="pb" data-ctl="persiana:bajar">▼<br>BAJAR</button></div>${ni('persiana')}</div>
+  <div class="pm"><div class="lab">Ventilación</div>${st('off','Estado: —')}
+    <div class="pbs"><button class="pb g" data-ctl="vent:marcha">I<br>MARCHA</button><button class="pb r" data-ctl="vent:paro">O<br>PARO</button><button class="pb y" data-ctl="vent:30">30<br>MIN</button></div>${ni('vent')}</div>
+  <div class="pm"><div class="lab">Luz exterior</div>${st('off','Estado: —')}
+    <div class="pbs"><button class="pb g" data-ctl="luz:on">I<br>ON</button><button class="pb r" data-ctl="luz:off">O<br>OFF</button></div>${ni('luz')}</div>
+  <div class="pm"><div class="lab">Alarma</div><div class="lamps">${st('off','Desarmada')}${st('off','Armada')}${st('off','¡Alarma!')}${st('off','Fallo / batería')}</div>
+    <div class="st" style="justify-content:center">Zona: —</div>${ni('alarma')}</div>
+  <div class="pm"><div class="lab">Calidad del aire</div><div class="meter"><div>CO₂<b>—</b>ppm</div><div>PM2.5<b>—</b>µg/m³</div><div>COV<b>—</b>índ.</div><div>TEMP<b>—</b>°C</div></div>${ni('aire')}</div>
+  </div></div>
+  <p class="note">Los mandos grises se activarán cuando se instale cada módulo. Las órdenes pasarán por la nube (sin abrir puertos del router).</p>`;
+}
+document.addEventListener('click',e=>{
+  const g=e.target.closest('[data-go]');if(g){go(g.dataset.go);return}
+  const b=e.target.closest('[data-ctl]');if(!b||view!=='control')return;
+  const k=b.dataset.ctl.split(':')[0];toast('Módulo sin instalar todavía ('+CTRL_MODS[k]+')');
+});
+const APP_VER='v35',APP_FECHA='10/12/2026';
 const NOVEDADES=[
+ ['v35','10/12/2026',['Nueva pestaña «🎛 Control»: panel tipo cuadro de máquina con el cartel exterior, la persiana, la ventilación, la luz exterior, el estado de la alarma y la calidad del aire. De momento solo funciona el cartel; los demás mandos se activarán al instalar cada módulo.','Vista sencilla para el día a día: Usados, Registro y Ajustes solo aparecen con el Modo Dios activado (mando plateado).']],
  ['v34','09/12/2026',['Impresora de etiquetas NIIMBOT D110_M por Bluetooth: vista previa e impresión directa desde la app (Ajustes → Etiquetas → Probar la impresora).','Marcas en la lista: Samsung, LG, Bosch y Siemens para lavadoras, secadoras, frigoríficos y lavaplatos; Jura, Saeco, Philips y De\'Longhi para cafeteras.','Vista previa del cartel con los textos centrados como en el panel.']],
  ['v33','09/12/2026',['Clientes y vendedores extranjeros: nuevo «Tipo de documento» (DNI/NIE/CIF, Pasaporte, Documento extranjero). Con pasaporte no se comprueba la letra y en los documentos sale «Pasaporte nº».','Números de IVA de empresas de la UE (DE…, FR…, IT…) reconocidos como NIF-IVA europeo, con enlace para comprobarlos en VIES.']],
  ['v32','09/12/2026',['Al escribir un DNI, NIE o CIF la app comprueba la letra o el dígito de control y avisa si no cuadra (también antes de emitir facturas y documentos de compra).','Si ese NIF ya está en una entrada, compra o factura anterior, rellena solo los datos vacíos: nombre, domicilio, CP, teléfono y email.','Documento de compra: corregido el cuadro de la firma.']],
@@ -1795,8 +1855,12 @@ function vHelp(){
     <li>Extranjeros: elige el <b>tipo de documento</b> (pasaporte o documento extranjero) junto a la casilla; así no se comprueba la letra y el papel pone «Pasaporte nº». El NIE (X, Y, Z) sí se comprueba. Los números de IVA de empresas de la UE se reconocen y se pueden comprobar en VIES.</li>
     <li>Al escribir un DNI o NIF ya conocido (de otra entrada, compra o factura), la app rellena los datos vacíos. Si la letra no cuadra, avisa en rojo.</li></ul>
     <div class="tip">Antes de empezar: marca el REBU en el modelo 036 con tu asesoría y ejecuta el supabase.sql nuevo (tabla de usados).</div>`)}
+  ${sec('control','Panel de control y vista sencilla',`<ul>
+    <li>La pestaña <b>🎛 Control</b> reúne los mandos del local: cartel exterior, persiana, ventilación, luz exterior, estado de la alarma y calidad del aire.</li>
+    <li>Por ahora solo funciona el <b>cartel</b> (botón ABRIR). Los demás módulos aparecen como «Sin instalar» hasta que se monte su aparato.</li>
+    <li>Para el día a día la app muestra solo Entradas, Nueva entrada, Tablero, Control y Ayuda. <b>Usados, Registro y Ajustes</b> aparecen al activar el <b>Modo Dios</b> (mando plateado de la cabecera, 15 minutos).</li></ul>`)}
   ${sec('cartel','Cartel exterior',`<ul>
-    <li>La pestaña <b>Cartel</b> controla el panel LED de la fachada (MASMASTERS). Hace falta la nube conectada.</li>
+    <li>El cartel se abre desde <b>🎛 Control → Cartel exterior → ABRIR</b>. Controla el panel LED de la fachada (MASMASTERS). Hace falta la nube conectada.</li>
     <li><b>Automático:</b> pone ABIERTO (verde) o CERRADO (rojo) solo, según el horario de la pestaña. Abajo alterna la hora y «MASMASTERS».</li>
     <li><b>Mensaje:</b> elige una plantilla (vacaciones, festivo, motivos personales, vuelvo en X minutos, inventario, apertura especial o aviso libre), cambia el texto si quieres y pon hasta cuándo. Al pasar esa fecha el cartel vuelve solo al horario.</li>
     <li>Pulsa <b>📡 Publicar en el cartel</b>. El cartel lo recoge en menos de 2 minutos. «Quitar el mensaje» vuelve al horario al momento.</li>
