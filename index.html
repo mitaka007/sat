@@ -465,7 +465,11 @@ function migrateCfg3(c){ // v3: sin bonificación, tarifa única 50 € + IVA, T
   delete c.bonDias;c.v=3;return true;
 }
 /* ---------- lógica ---------- */
-const ser=it=>DB.cfg.ser[it.serie]||DB.cfg.ser.G;
+const lineaDe=tipo=>{const k=tipoKey(tipo);return(k==='tm'||k==='sa'||k==='pl')?'TM':'G'};
+const ser=it=>DB.cfg.ser[it.linea||it.serie]||DB.cfg.ser.G; // precio/revisión: por línea (tipo de aparato) desde v36
+const SERIE_TXT={TM:'TM · Thermomix',G:'G · General (todo lo demás)',M:'Manual (número puesto por el operario)'};
+function manualSiguiente(){let mx=num(DB.cfg.manualIni)||0;for(const i of DB.items||[])if(i.serie==='M'&&!i.garantia){const d=parseInt(String(i.code).replace(/\D/g,''),10);if(d>mx)mx=d}return String(mx+1)}
+const lineaForm=()=>V('a_tipo')?lineaDe(V('a_tipo')):(V('serie')==='G'?'G':'TM');
 const GAR_MESES=3;
 const GX=()=>({meses:num(DB.cfg.garExt?.meses)||3,precio:num(DB.cfg.garExt?.precio)||60.5});
 const garHasta=it=>it.fEntrega?addM(it.fEntrega,GAR_MESES+(num(it.garExt?.meses)||0)):'';
@@ -776,7 +780,7 @@ const bcDocHTML=(code,w=42,h=7)=>`<div style="margin:1mm 0 0 auto;width:${w}mm">
 /* ================= ESCANEAR ================= */
 function buscarEscaneado(txt){
   let s=String(txt||'').trim();const m=s.match(/#e=([^&\s]+)/);if(m)s=decodeURIComponent(m[1]);
-  const n=bcVal(s);if(n.length<4)return null;
+  const n=bcVal(s);if(!n)return null;
   const vivos=DB.items.filter(i=>!i.deleted);
   return vivos.find(i=>bcVal(i.code)===n)||vivos.find(i=>(i.facturas||[]).some(f=>bcVal(f.num)===n))||null;
 }
@@ -1520,22 +1524,24 @@ function cbCascada(id){
     else if(todas.includes(mk)&&!(CAT_MARCAS[tk]||[]).some(x=>nrm(x)===mk))m.value='';
     tipoAnt=V('a_tipo');
     const sel=$('#serie');
-    if(sel&&!sel.disabled){const sr=(tk==='tm'||tk==='sa'||tk==='pl')?'TM':['lavadora','secadora','frigorifico','lavaplatos','lavavajillas'].includes(nrm(V('a_tipo')))?'G':'';
-      if(sr&&sel.value!==sr){sel.value=sr;const s=DB.cfg.ser[sr];$('#o_rev').value=s.rev;revNote()}}
+    if(sel&&!sel.disabled&&sel.value!=='M'&&V('a_tipo')){const sr=tk==='tm'?'TM':'G';if(sel.value!==sr){sel.value=sr;manualVis()}}
+    if(V('a_tipo')&&$('#o_rev')){const ln=lineaForm();if(lineaAnt!==ln){lineaAnt=ln;$('#o_rev').value=DB.cfg.ser[ln].rev;revNote()}}
   }
 }
+let lineaAnt='';
+function manualVis(){const w=$('#m_wrap');if(!w)return;const on=V('serie')==='M';w.style.display=on?'':'none';if(on&&!V('m_num'))$('#m_num').value=manualSiguiente()}
 const F=(id,lab,val,extra='')=>`<label${extra.includes('w2')?' class="w2"':''}>${lab}<input id="${id}" value="${esc(val)}" ${extra.replace('w2','')}></label>`;
 const C=(id,lab,on)=>`<label class="chk"><input type="checkbox" id="${id}"${on?' checked':''}>${lab}</label>`;
 const S=(id,lab,val,opts)=>`<label>${lab}<select id="${id}">${opts.map(([k,v])=>`<option value="${k}"${k===val?' selected':''}>${v}</option>`).join('')}</select></label>`;
 
-function vForm(it){tipoAnt='';
+function vForm(it){tipoAnt='';lineaAnt='';
   const n=!it;
   it=it||garDraft||{serie:'TM',fRec:today(),cli:{},ap:{manip:'nc'},op:{presu:true,piezas:'no',avisos:['wa'],rev:DB.cfg.ser.TM.rev,revPago:'efectivo',fPrevPresu:addD(today(),5),grande:false,...(ULTOPC||{})}};
   const o=it.op,c=it.cli,a=it.ap;
   return `<h2>${n?(garDraft?'Entrada en garantía '+esc(garDraft.code):'Nueva entrada'):'Editar '+esc(it.code)}</h2>
   ${it.garantia?`<div class="card" style="background:var(--acc2)"><b>Reclamación en garantía</b> de la reparación ${esc(it.garantia.code)}, recogida el ${fd(it.garantia.fRecogida)}${it.garantia.factura?' (factura nº '+esc(it.garantia.factura)+')':''}. Garantía hasta el ${fd(it.garantia.hasta)}. Sin cargo de revisión.</div>`:''}
   <div class="card"><h3>Entrada<button class="hl" data-help="entrada" aria-label="Ayuda">?</button></h3><div class="grid">
-    ${n&&!garDraft?S('serie','Serie de numeración',it.serie,[['TM','TM · '+DB.cfg.ser.TM.nombre],['G','G · '+DB.cfg.ser.G.nombre]]):`<label>Nº de entrada<input value="${esc(it.code)}" disabled></label>`}
+    ${n&&!garDraft?S('serie','Serie de numeración',it.serie,[['TM',SERIE_TXT.TM],['G',SERIE_TXT.G],['M',SERIE_TXT.M]])+`<label id="m_wrap" style="${it.serie==='M'?'':'display:none'}">Nº de entrada (manual)<input id="m_num" inputmode="numeric" value="${it.serie==='M'?esc(manualSiguiente()):''}" placeholder="Escribe el número"></label>`:`<label>Nº de entrada<input value="${esc(it.code)}" disabled></label>`}
     ${F('fRec','Fecha de recepción',it.fRec,'type="date"')}
     ${F('fPrevPresu','Fecha prevista del presupuesto',o.fPrevPresu,'type="date"')}
     ${selPersona('recibe','Recibido por (ELDOMTECS)',n?yoValido():(it.recibe||''))}
@@ -1688,8 +1694,9 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-ctl]');if(!b||view!=='control')return;
   const k=b.dataset.ctl.split(':')[0];toast('Módulo sin instalar todavía ('+CTRL_MODS[k]+')');
 });
-const APP_VER='v35',APP_FECHA='10/12/2026';
+const APP_VER='v36',APP_FECHA='11/12/2026';
 const NOVEDADES=[
+ ['v36','11/12/2026',['Serie TM solo para Thermomix y serie G para todo lo demás: la app la elige sola según el tipo de aparato.','Nuevo modo de numeración «Manual»: el operario escribe el número (se propone el último manual + 1), sale en el resguardo y en la etiqueta, y no se puede repetir.','La tarifa y el máximo legal de la revisión dependen del tipo de aparato: placas y cafeteras superautomáticas siguen como línea electrónica aunque se numeren en la serie G.']],
  ['v35','10/12/2026',['Nueva pestaña «🎛 Control»: panel tipo cuadro de máquina con el cartel exterior, la persiana, la ventilación, la luz exterior, el estado de la alarma y la calidad del aire. De momento solo funciona el cartel; los demás mandos se activarán al instalar cada módulo.','Vista sencilla para el día a día: Usados, Registro y Ajustes solo aparecen con el Modo Dios activado (mando plateado).']],
  ['v34','09/12/2026',['Impresora de etiquetas NIIMBOT D110_M por Bluetooth: vista previa e impresión directa desde la app (Ajustes → Etiquetas → Probar la impresora).','Marcas en la lista: Samsung, LG, Bosch y Siemens para lavadoras, secadoras, frigoríficos y lavaplatos; Jura, Saeco, Philips y De\'Longhi para cafeteras.','Vista previa del cartel con los textos centrados como en el panel.']],
  ['v33','09/12/2026',['Clientes y vendedores extranjeros: nuevo «Tipo de documento» (DNI/NIE/CIF, Pasaporte, Documento extranjero). Con pasaporte no se comprueba la letra y en los documentos sale «Pasaporte nº».','Números de IVA de empresas de la UE (DE…, FR…, IT…) reconocidos como NIF-IVA europeo, con enlace para comprobarlos en VIES.']],
@@ -1734,7 +1741,9 @@ function vHelp(){
     <li><b>Recoge:</b> pide el resguardo, pon la fecha de entrega y el nº de factura. La entrada pasa a «Entregado».</li></ol>
     <p>En «Entradas» ves por defecto lo que sigue en el taller. Usa el buscador (nº, nombre, teléfono, modelo) y el filtro de estado.</p>`)}
   ${sec('entrada','Nueva entrada y numeración',`<ul>
-    <li><b>Serie TM</b> para ${esc(tm.nombre)}; <b>serie G</b> para el resto (lavadoras, frigoríficos, lavavajillas, secadoras…). Cada serie lleva su propio contador y empieza de nuevo cada año.</li>
+    <li><b>Serie TM</b> solo para <b>Thermomix</b>; <b>serie G</b> para todo lo demás (placas, cafeteras, lavadoras, frigoríficos…). La app elige la serie sola al poner el <b>tipo de aparato</b>. Cada serie lleva su propio contador y empieza de nuevo cada año.</li>
+    <li><b>Manual:</b> elige «Manual» en Serie de numeración y escribe el número que quieras (la app propone el último manual + 1). Ese número sale en el resguardo y en la etiqueta. No toca los contadores TM y G y no deja repetir un número que ya exista.</li>
+    <li>La <b>tarifa y el máximo de la revisión</b> van por tipo de aparato, no por la serie: Thermomix, placas y cafeteras superautomáticas siguen como línea electrónica (60 min) aunque se numeren en G.</li>
     <li><b>Tipo, marca y modelo:</b> pulsa la flecha ▾ para ver la lista o empieza a escribir para filtrarla. Si no está en la lista, escríbelo tal cual: se guarda igual y la próxima vez aparece como sugerencia. Al elegir <i>Thermomix</i> la marca se pone sola y el modelo ofrece TM21…TM7; con una cafetera salen Saeco, Philips, Jura y De'Longhi con sus modelos más comunes; con una placa electrónica, las marcas de aire acondicionado. El tipo también elige la serie (TM o G) en las entradas nuevas; puedes cambiarla a mano.</li>
     <li><b>Recibido por:</b> en los móviles se rellena solo con su dueño; en los ordenadores elige la persona. Su nombre y firma salen en el resguardo.</li>
     <li>Son obligatorios el nombre, el teléfono, el tipo de aparato y la avería.</li>
@@ -2005,7 +2014,7 @@ function resumenMes(){
   const t=(v,l)=>`<div><b>${v}</b><span>${l}</span></div>`;
   return `<details class="card" open><summary><b>Resumen de ${nom}</b>${rMes?'':' <span class="note">(elige otro mes arriba)</span>'}</summary>
   <div class="res" style="margin-top:10px">
-    ${t(ent.length,'entradas · TM '+porSerie('TM')+' · G '+porSerie('G')+(gar?' · '+gar+' en garantía':''))}
+    ${t(ent.length,'entradas · TM '+porSerie('TM')+' · G '+porSerie('G')+(porSerie('M')?' · manual '+porSerie('M'):'')+(gar?' · '+gar+' en garantía':''))}
     ${t(dados.length,'presupuestos hechos')}
     ${t(pct,'aceptados ('+si.length+' sí · '+no+' no)')}
     ${t(eur(sum(si)),'importe aceptado (IVA incl.)')}
@@ -2108,6 +2117,11 @@ async function guardarEntrada(){
   for(const[id,t]of req)if(!V(id)){toast('Falta '+t);document.getElementById(id).focus();return}
   const it=edit||{id:uid(),serie:garDraft?garDraft.serie:(V('serie')||'TM'),fotos:[],presu:{lineas:[]},acept:{estado:'pend'}};
   if(!edit&&garDraft){it.code=garDraft.code;it.garantia=structuredClone(garDraft.garantia)}
+  else if(!edit&&it.serie==='M'){
+    const mn=V('m_num').trim();if(!mn){toast('Falta el número de entrada manual');$('#m_num')?.focus();return}
+    if(DB.items.some(i=>!i.deleted&&bcVal(i.code)===bcVal(mn))){toast('El número '+mn+' ya existe. Pon otro.');$('#m_num')?.focus();return}
+    it.code=mn;
+  }
   else if(!edit){
     if(SB){
       if(!cloudOn()){toast('Inicia sesión en la nube (Ajustes) para dar número a la entrada');return}
@@ -2118,6 +2132,7 @@ async function guardarEntrada(){
   }
   it.fRec=V('fRec')||today();
   it.cli={nombre:V('c_nombre'),dni:V('c_dni'),dtipo:V('c_dtipo'),dom:V('c_dom'),cp:V('c_cp'),tel:V('c_tel'),tel2:V('c_tel2'),email:V('c_email'),prof:V('c_prof'),habitual:false};
+  if(!edit||!it.linea)it.linea=lineaDe(V('a_tipo'));
   it.ap={tipo:V('a_tipo'),marca:V('a_marca'),modelo:V('a_modelo'),nserie:V('a_nserie'),acc:V('a_acc'),etiq:V('a_etiq'),manip:V('a_manip'),estado:V('a_estado'),averia:V('a_averia')};
   it.op={presu:V('o_presu'),renuncia:V('o_renuncia'),usadas:V('o_usadas'),pruebas:V('o_pruebas'),digital:V('o_digital'),piezas:V('o_piezas')?'si':'no',grande:V('o_grande'),
     avisos:[...document.querySelectorAll('input[name=av]:checked')].map(x=>x.value),rev:V('o_rev'),revPago:V('o_revPago'),fPrevPresu:V('fPrevPresu')};
@@ -2234,7 +2249,7 @@ function resgHalf(it,copia,empresa){
   return `<div class="half">${empresa?'':'<span class="cut">✂ cortar por aquí</span>'}
   <div class="hd">${LOGO}<div class="co">${empresaHTML()}</div>
     <div class="tt"><h1>RESGUARDO DE DEPÓSITO${it.garantia?' · GARANTÍA':''}</h1><div class="cp">${copia}</div>
-    ${it.garantia?`<div style="font-size:7.5pt;margin-top:1mm">Garantía de <b>${esc(it.garantia.code)}</b> · recogido ${fd(it.garantia.fRecogida)}${it.garantia.factura?' · fra. '+esc(it.garantia.factura):''}</div>`:`<div style="font-size:7.5pt;margin-top:1mm">Serie: ${it.serie==='TM'?'TM (Thermomix, placas y superautomáticas)':'G (general)'}</div>`}
+    ${it.garantia?`<div style="font-size:7.5pt;margin-top:1mm">Garantía de <b>${esc(it.garantia.code)}</b> · recogido ${fd(it.garantia.fRecogida)}${it.garantia.factura?' · fra. '+esc(it.garantia.factura):''}</div>`:`<div style="font-size:7.5pt;margin-top:1mm">Serie: ${it.serie==='TM'?'TM (Thermomix)':it.serie==='M'?'manual':'G (general)'}</div>`}
     <div class="num">Nº entrada <span class="nv">${esc(it.code)}</span></div><div class="num">Fecha recepción <i class="dv">${fd(it.fRec)}</i></div>${bcDocHTML(it.code,38,5.5)}</div></div>
   <div class="sec"><h2>Cliente</h2>
     <div class="row">${fv('Nombre y apellidos / Razón social',c.nombre,'w3')}${fv('DNI / NIE / CIF',c.dni)}</div>
@@ -2711,12 +2726,12 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   if(e.target.id==='rq'){rQ=e.target.value;const p=e.target.selectionStart;render();const n=$('#rq');n.focus();n.setSelectionRange(p,p)}
   if(e.target.id==='q'){q=e.target.value;const p=e.target.selectionStart;render();const n=$('#q');n.focus();n.setSelectionRange(p,p)}
-  if(e.target.id==='serie'){const s=DB.cfg.ser[e.target.value];$('#o_rev').value=s.rev;revNote()}
+  if(e.target.id==='serie'){manualVis();if(!V('a_tipo')&&e.target.value!=='M'){$('#o_rev').value=DB.cfg.ser[e.target.value].rev}revNote()}
   if(e.target.id==='o_rev'||e.target.id==='serie')revNote();
 });
 const CATMIN={15:'pequeño aparato, 15 min',30:'línea blanca, 30 min',60:'línea marrón y electrónica, 60 min'};
 const revMax=s=>r2(num(s.tarifa)*(1+DB.cfg.iva/100)*(num(s.min)||15)/60);
-function revNote(){const n=$('#revnote');if(!n)return;const s=DB.cfg.ser[V('serie')||'TM'],max=revMax(s);n.className=num(V('o_rev'))>max?'warn':'note';n.textContent='Máximo legal de la revisión si no se acepta: '+eur(max)+' ('+(CATMIN[num(s.min)||15])+' de la tarifa con IVA, art. 3.5 RD 58/1988).'}
+function revNote(){const n=$('#revnote');if(!n)return;const s=DB.cfg.ser[lineaForm()],max=revMax(s);n.className=num(V('o_rev'))>max?'warn':'note';n.textContent='Máximo legal de la revisión si no se acepta: '+eur(max)+' ('+(CATMIN[num(s.min)||15])+' de la tarifa con IVA, art. 3.5 RD 58/1988).'}
 document.addEventListener('change',async e=>{
   const t=e.target;
   if(t.id==='fe'){fEst=t.value;render()}
