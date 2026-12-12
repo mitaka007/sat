@@ -6,7 +6,16 @@ App del taller de ELDOMTECS, S.L.: entradas, resguardos, etiquetas, presupuestos
 
 | Archivo | Qué es |
 |---|---|
-| `index.html` | La app completa |
+| `index.html` | Página de la app (pantallas y estilos) |
+| `js/core.js` | Núcleo: entradas, resguardos, presupuestos, registro, nube, ajustes |
+| `js/mod-facturas.js` | Módulo Facturas |
+| `js/mod-usados.js` | Módulo Usados: compra y venta (REBU) |
+| `js/mod-etiquetas.js` | Módulo Etiquetas NIIMBOT |
+| `js/mod-reconocedor.js` | Módulo Reconocer Thermomix y leer la placa (fotos) |
+| `js/mod-control.js` | Módulo Panel del local: cartel, persiana, ventilación, alarma |
+| `js/lib-*.js` | Librerías (PDF, nube, QR, NIIMBOT). Casi nunca cambian |
+| `modelo/` | Modelo del reconocedor de fotos |
+| `apple-touch-icon.png` | Icono para iPhone |
 | `privacidad.html` | Información de protección de datos para clientes (se puede imprimir) |
 | `sw.js` | Permite usar la app sin conexión y recibir actualizaciones |
 | `manifest.webmanifest` | Permite instalar la app en móviles y ordenadores |
@@ -23,7 +32,11 @@ No subas nunca aquí copias de datos (`eldomtecs-sat-copia-*.json`, `eldomtecs-s
 3. La app queda en `https://TU-USUARIO.github.io/NOMBRE-DEL-REPOSITORIO/` y la página de protección de datos en `.../privacidad.html`.
 
 ## Actualizar
-Sube los archivos nuevos (sustituyen a los anteriores). Cada versión trae un número nuevo en `sw.js` (`VERSION`); así los aparatos reciben la actualización al abrir la app con conexión.
+Sube solo los archivos que hayan cambiado (sustituyen a los anteriores) y **siempre también `sw.js`**, que trae un número nuevo (`VERSION`): así los aparatos reciben la actualización al abrir la app con conexión.
+
+Desde la v40 la app está dividida en módulos (carpeta `js/`). Si un cambio afecta solo a un módulo, por ejemplo Usados, basta con subir `js/mod-usados.js` y `sw.js`. La versión de cada módulo se ve en la app: Ayuda → Acerca de.
+
+La carpeta `js/` tiene que estar en el repositorio con ese mismo nombre, junto a `index.html`.
 
 ## Sincronizar móviles y ordenadores (Supabase)
 1. Proyecto en supabase.com con región **Central EU (Frankfurt)**.

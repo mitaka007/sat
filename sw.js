@@ -1,7 +1,9 @@
 // Copia local de la app para que funcione sin conexión.
-// Cambia VERSION cada vez que subas una versión nueva de index.html.
-const VERSION = 'sat-v36';
-const FILES = ['./', './index.html', './privacidad.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+// Cambia VERSION cada vez que subas cualquier archivo nuevo (index.html, core.js o un módulo).
+const VERSION = 'sat-v40';
+const FILES = ['./', './index.html', './privacidad.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
+  './js/lib-html2pdf.js', './js/lib-supabase.js', './js/lib-qrcode.js', './js/lib-niimblue.js',
+  './js/core.js', './js/mod-facturas.js', './js/mod-usados.js', './js/mod-etiquetas.js', './js/mod-reconocedor.js', './js/mod-control.js'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
