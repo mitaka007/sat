@@ -1,5 +1,5 @@
 /* ELDOMTECS SAT · módulo gastos (se carga después de core.js) */
-SAT_MODS.gastos={n:'Gastos, justificantes y trimestre (303, 111, 115)',v:'1.0'};
+SAT_MODS.gastos={n:'Gastos, justificantes y trimestre (303, 111, 115)',v:'1.1'};
 /* ================= GASTOS, JUSTIFICANTES Y TRIMESTRE =================
    Cada gasto: proveedor, nº, fecha, líneas de base por tipo de IVA, % de IVA deducible, retención (115 alquiler / 111 profesional)
    y justificantes (foto o PDF). Los justificantes se guardan aparte (tabla sat_gastos_docs, solo usuarios con sesión).
@@ -352,3 +352,16 @@ document.addEventListener('click',async e=>{
     try{const f=await gZip(k);if(!f.length){toast('Ningún gasto del trimestre tiene justificante');return}bajar(zipStore(f),'Justificantes '+nm+'.zip');toast(f.length+' justificantes en el zip')}
     catch(x){toast('No se pudo preparar el zip: '+x.message)}return}
 });
+/* candado: la pestaña se ve siempre; al entrar pide la contraseña del Modo Dios una vez (hasta cerrar la app) */
+let gastosOK=false;
+async function gastosAbrir(){
+  if(gastosOK||diosOn()||!DB.cfg.diosHash){gastosOK=true;go('gastos');return}
+  const d=$('#dlg');d.className='';
+  const pw=await new Promise(ok=>{d.innerHTML=`<p style="margin-top:0"><b>🔒 Gastos</b></p><p class="note">Escribe la contraseña del Modo Dios. Queda abierto hasta que cierres la app.</p><label>Contraseña<input id="gpw" type="password" autocomplete="current-password"></label><div class="bar" style="justify-content:flex-end;margin-top:8px"><button class="btn" value="">Cancelar</button><button class="btn p" value="ok">Entrar</button></div>`;
+    d.onclick=e=>{const b=e.target.closest('button');if(!b)return;const v=b.value?$('#gpw').value:'';d.close();ok(v)};d.showModal();setTimeout(()=>$('#gpw')?.focus(),50);
+    $('#gpw').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const v=$('#gpw').value;d.close();ok(v)}}});
+  if(!pw)return;
+  if(await sha(pw)!==DB.cfg.diosHash){toast('Contraseña incorrecta');return}
+  gastosOK=true;go('gastos');
+}
+document.addEventListener('click',e=>{const b=e.target.closest('nav button[data-v="gastos"]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();gastosAbrir()},true);

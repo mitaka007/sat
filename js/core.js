@@ -899,8 +899,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v41',APP_FECHA='13/12/2026';
+const APP_VER='v41.1',APP_FECHA='13/12/2026';
 const NOVEDADES=[
+ ['v41.1','13/12/2026',['La pestaña «Gastos» se ve siempre. Al entrar pide la contraseña del Modo Dios una sola vez, hasta que cierres la app.']],
  ['v41','13/12/2026',['Nueva pestaña «Gastos»: apunta facturas, tickets y recibos con su foto o PDF (justificante). La app puede leer los datos de la foto del ticket.','Trimestre: borradores de los modelos 303 (IVA), 115 (retención del alquiler) y 111 (retenciones a profesionales) con sus casillas y plazos, juntando las facturas emitidas en la app y los gastos.','Alquiler del local: se configura una vez y cada mes se crea el recibo con su IVA y su retención. La app avisa si falta algún mes.','Exportación del trimestre: libro de facturas recibidas (Excel), zip con todos los justificantes y resumen en PDF.','Nuevo módulo mod-gastos.js. Hay que ejecutar el supabase.sql nuevo (tablas de gastos).']],
  ['v40','12/12/2026',['La app se divide en archivos: núcleo (core.js) y módulos aparte (facturas, usados, etiquetas, reconocedor y panel del local). Cada módulo tiene su versión, que se ve en Ayuda → Acerca de. Para un cambio en un módulo basta con subir ese archivo y sw.js.','Las librerías grandes (PDF, nube, QR, NIIMBOT) van en archivos propios: el navegador las guarda y la app carga más rápido.','Sin cambios en el funcionamiento.']],
  ['v39','12/12/2026',['Icono nuevo de la app: fondo rojo vino, anillo verde, pulso blanco grande y «SAT». Para verlo en el móvil puede hacer falta quitar el acceso directo y volver a instalar la app.']],
@@ -1075,6 +1076,7 @@ function vHelp(){
     <li>Al escribir un DNI o NIF ya conocido (de otra entrada, compra o factura), la app rellena los datos vacíos. Si la letra no cuadra, avisa en rojo.</li></ul>
     <div class="tip">Antes de empezar: marca el REBU en el modelo 036 con tu asesoría y ejecuta el supabase.sql nuevo (tabla de usados).</div>`)}
   ${sec('gastos','Gastos, justificantes y trimestre (303, 115, 111)',`<ul>
+    <li><b>Entrar:</b> la pestaña «Gastos» se ve siempre; la primera vez pide la contraseña del Modo Dios y queda abierta hasta cerrar la app.</li>
     <li><b>Apuntar un gasto:</b> Gastos → «+ Nuevo gasto». Haz una <b>foto</b> del ticket o la factura (o sube el PDF) y pulsa «Leer los datos de la foto»: la app rellena proveedor, NIF, fecha, base, IVA y total. <b>Revísalos siempre</b> antes de guardar.</li>
     <li>Pide siempre <b>factura con el NIF de la SL</b>. Con un ticket normal el IVA no se puede deducir: la app lo marca como no deducible.</li>
     <li>Si la factura lleva varios tipos de IVA, usa una línea para cada uno. Vehículo de uso mixto: IVA deducible al 50 %.</li>
