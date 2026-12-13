@@ -160,6 +160,7 @@ async function sync(){
   try{
     await pushAll();let ch=await pullAll();
     try{if(await syncUsados())ch=true;usadosErr=''}catch(e){console.log(e);usadosErr=/sat_usados|relation|schema/i.test(String(e?.message||e))?'Falta la tabla de usados en Supabase: ejecuta el supabase.sql nuevo.':'Usados: no se pudo sincronizar ('+(e?.message||e)+')'}
+    try{if(await syncGastos())ch=true;gastosErr=''}catch(e){console.log(e);gastosErr=/sat_gastos|relation|schema/i.test(String(e?.message||e))?'Falta la tabla de gastos en Supabase: ejecuta el supabase.sql nuevo.':'Gastos: no se pudo sincronizar ('+(e?.message||e)+')'}
     await idbSet('db',DB);
     lastSyncT=new Date();cloudMsg='';if(ch||pendRender)softRender();
   }catch(e){
@@ -174,7 +175,7 @@ async function sync(){
 function softRender(){
   const a=document.activeElement;
   if(a&&a.closest('#main')&&a.matches('input,textarea,select')){pendRender=true;return}
-  if($('#dlg').open||view==='cartel'||view==='usadoNuevo'||(view==='usado'&&V('uc_precio'))){pendRender=true;return}
+  if($('#dlg').open||view==='cartel'||view==='usadoNuevo'||view==='gasto'||(view==='usado'&&V('uc_precio'))){pendRender=true;return}
   pendRender=false;render();
 }
 async function cloudConnect(){
@@ -337,6 +338,8 @@ function render(){{const vr=document.getElementById("ver");if(vr&&!vr.textConten
   else if(view==='cartel'){m.innerHTML='<div class="bar" style="margin-bottom:8px"><button class="btn" data-go="control">← Panel de control</button></div>'+vCartel();cartIniciar()}
   else if(view==='control')m.innerHTML=vControl();
   else if(view==='usados')m.innerHTML=vUsados();
+  else if(view==='gastos')m.innerHTML=vGastos();
+  else if(view==='gasto'){m.innerHTML=vGasto();gAviso();gDocsPintar()}
   else if(view==='usadoNuevo')m.innerHTML=vUsadoNuevo();
   else if(view==='usado'){m.innerHTML=vUsado();uAvisoVenta(USD().find(x=>x.id===curU))}
   else if(view==='help'){m.innerHTML=vHelp();if(helpSec){const d=document.getElementById('h-'+helpSec);if(d){d.open=true;setTimeout(()=>d.scrollIntoView({block:'start'}),30)}}}
@@ -671,6 +674,7 @@ document.addEventListener('change',e=>{if(NIF_CAMPOS[e.target.id])nifPintar(e.ta
 async function nifConfirmar(v,quien,dt){const r=nifCheck(v,dt);if(!r||r.ok)return true;return confirmar('El '+(r.tipo||'NIF')+' de '+quien+' («'+v+'») no parece correcto: '+r.msg+'. ¿Seguir igualmente?')}
 
 /* módulo usados → js/mod-usados.js */
+/* módulo gastos → js/mod-gastos.js */
 /* módulo control → js/mod-control.js */
 /* módulo reconocedor → js/mod-reconocedor.js */
 /* ================= CLIENTE CONOCIDO ================= */
@@ -895,8 +899,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v40',APP_FECHA='12/12/2026';
+const APP_VER='v41',APP_FECHA='13/12/2026';
 const NOVEDADES=[
+ ['v41','13/12/2026',['Nueva pestaña «Gastos»: apunta facturas, tickets y recibos con su foto o PDF (justificante). La app puede leer los datos de la foto del ticket.','Trimestre: borradores de los modelos 303 (IVA), 115 (retención del alquiler) y 111 (retenciones a profesionales) con sus casillas y plazos, juntando las facturas emitidas en la app y los gastos.','Alquiler del local: se configura una vez y cada mes se crea el recibo con su IVA y su retención. La app avisa si falta algún mes.','Exportación del trimestre: libro de facturas recibidas (Excel), zip con todos los justificantes y resumen en PDF.','Nuevo módulo mod-gastos.js. Hay que ejecutar el supabase.sql nuevo (tablas de gastos).']],
  ['v40','12/12/2026',['La app se divide en archivos: núcleo (core.js) y módulos aparte (facturas, usados, etiquetas, reconocedor y panel del local). Cada módulo tiene su versión, que se ve en Ayuda → Acerca de. Para un cambio en un módulo basta con subir ese archivo y sw.js.','Las librerías grandes (PDF, nube, QR, NIIMBOT) van en archivos propios: el navegador las guarda y la app carga más rápido.','Sin cambios en el funcionamiento.']],
  ['v39','12/12/2026',['Icono nuevo de la app: fondo rojo vino, anillo verde, pulso blanco grande y «SAT». Para verlo en el móvil puede hacer falta quitar el acceso directo y volver a instalar la app.']],
  ['v38','12/12/2026',['Resguardo: las condiciones del dorso se imprimen solo detrás del ejemplar del cliente; la mitad del taller queda en blanco para ahorrar tinta. Se puede volver a imprimir en las dos mitades desde Ajustes.']],
@@ -1069,6 +1074,16 @@ function vHelp(){
     <li>Extranjeros: elige el <b>tipo de documento</b> (pasaporte o documento extranjero) junto a la casilla; así no se comprueba la letra y el papel pone «Pasaporte nº». El NIE (X, Y, Z) sí se comprueba. Los números de IVA de empresas de la UE se reconocen y se pueden comprobar en VIES.</li>
     <li>Al escribir un DNI o NIF ya conocido (de otra entrada, compra o factura), la app rellena los datos vacíos. Si la letra no cuadra, avisa en rojo.</li></ul>
     <div class="tip">Antes de empezar: marca el REBU en el modelo 036 con tu asesoría y ejecuta el supabase.sql nuevo (tabla de usados).</div>`)}
+  ${sec('gastos','Gastos, justificantes y trimestre (303, 115, 111)',`<ul>
+    <li><b>Apuntar un gasto:</b> Gastos → «+ Nuevo gasto». Haz una <b>foto</b> del ticket o la factura (o sube el PDF) y pulsa «Leer los datos de la foto»: la app rellena proveedor, NIF, fecha, base, IVA y total. <b>Revísalos siempre</b> antes de guardar.</li>
+    <li>Pide siempre <b>factura con el NIF de la SL</b>. Con un ticket normal el IVA no se puede deducir: la app lo marca como no deducible.</li>
+    <li>Si la factura lleva varios tipos de IVA, usa una línea para cada uno. Vehículo de uso mixto: IVA deducible al 50 %.</li>
+    <li><b>Alquiler:</b> configúralo una vez (abajo en Gastos). Cada mes, «+ Recibo del alquiler» prepara el gasto con su IVA y su retención; solo añades el justificante. Si falta un mes, la app avisa.</li>
+    <li><b>Trimestre:</b> elige año y trimestre arriba. Salen los borradores del <b>303</b> (IVA de las facturas emitidas en la app menos el IVA deducible de los gastos), del <b>115</b> (retención del alquiler) y del <b>111</b> (solo si algún profesional te retiene), con sus casillas y el plazo.</li>
+    <li>Plazos: hasta el 20 de abril, julio y octubre; el 4.º trimestre, hasta el 20 de enero (115 y 111) y el 30 de enero (303). En enero van también los resúmenes anuales (180, 190 si aplica, 390).</li>
+    <li><b>Exportar:</b> libro de facturas recibidas (Excel), zip con todos los justificantes del trimestre y resumen en PDF.</li>
+    <li>Los justificantes se guardan reducidos en la nube privada (solo usuarios con sesión). No se pierden aunque cambies de móvil. Consérvalos al menos 6 años.</li></ul>
+    <div class="tip">Son borradores para ayudarte: compara siempre las casillas con el formulario de Hacienda antes de presentar. La contabilidad anual, el Impuesto de Sociedades (200) y las cuentas anuales van aparte.</div>`)}
   ${sec('control','Panel de control y vista sencilla',`<ul>
     <li>La pestaña <b>🎛 Control</b> reúne los mandos del local: cartel exterior, persiana, ventilación, luz exterior, estado de la alarma y calidad del aire.</li>
     <li>Por ahora solo funciona el <b>cartel</b> (botón ABRIR). Los demás módulos aparecen como «Sin instalar» hasta que se monte su aparato.</li>
