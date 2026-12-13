@@ -110,3 +110,29 @@ create index if not exists sat_usados_upd on sat_usados (updated_at);
 alter table sat_usados enable row level security;
 drop policy if exists sat_usados_auth on sat_usados;
 create policy sat_usados_auth on sat_usados for all to authenticated using (true) with check (true);
+
+-- ===== v41: gastos y justificantes =====
+create table if not exists sat_gastos (
+  id         text primary key,
+  data       jsonb not null,
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+drop trigger if exists sat_gastos_touch on sat_gastos;
+create trigger sat_gastos_touch before insert or update on sat_gastos for each row execute function sat_touch();
+create index if not exists sat_gastos_upd on sat_gastos (updated_at);
+alter table sat_gastos enable row level security;
+drop policy if exists sat_gastos_auth on sat_gastos;
+create policy sat_gastos_auth on sat_gastos for all to authenticated using (true) with check (true);
+
+create table if not exists sat_gastos_docs (
+  id         text primary key,
+  gasto_id   text not null,
+  nombre     text,
+  data       text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists sat_gastos_docs_g on sat_gastos_docs (gasto_id);
+alter table sat_gastos_docs enable row level security;
+drop policy if exists sat_gastos_docs_auth on sat_gastos_docs;
+create policy sat_gastos_docs_auth on sat_gastos_docs for all to authenticated using (true) with check (true);
