@@ -160,6 +160,7 @@ async function sync(){
   try{
     await pushAll();let ch=await pullAll();
     try{if(await syncUsados())ch=true;usadosErr=''}catch(e){console.log(e);usadosErr=/sat_usados|relation|schema/i.test(String(e?.message||e))?'Falta la tabla de usados en Supabase: ejecuta el supabase.sql nuevo.':'Usados: no se pudo sincronizar ('+(e?.message||e)+')'}
+    try{if(await syncHist())ch=true;histErr=''}catch(e){console.log(e);histErr=/sat_hist|relation|schema/i.test(String(e?.message||e))?'Falta la tabla del historial en Supabase: ejecuta el supabase.sql nuevo.':'Historial: no se pudo sincronizar ('+(e?.message||e)+')'}
     try{if(await syncGastos())ch=true;gastosErr=''}catch(e){console.log(e);gastosErr=/sat_gastos|relation|schema/i.test(String(e?.message||e))?'Falta la tabla de gastos en Supabase: ejecuta el supabase.sql nuevo.':'Gastos: no se pudo sincronizar ('+(e?.message||e)+')'}
     await idbSet('db',DB);
     lastSyncT=new Date();cloudMsg='';if(ch||pendRender)softRender();
@@ -175,7 +176,7 @@ async function sync(){
 function softRender(){
   const a=document.activeElement;
   if(a&&a.closest('#main')&&a.matches('input,textarea,select')){pendRender=true;return}
-  if($('#dlg').open||view==='cartel'||view==='usadoNuevo'||view==='gasto'||(view==='usado'&&V('uc_precio'))){pendRender=true;return}
+  if($('#dlg').open||view==='cartel'||view==='usadoNuevo'||view==='gasto'||view==='hist'||(view==='usado'&&V('uc_precio'))){pendRender=true;return}
   pendRender=false;render();
 }
 async function cloudConnect(){
@@ -339,6 +340,7 @@ function render(){{const vr=document.getElementById("ver");if(vr&&!vr.textConten
   else if(view==='control')m.innerHTML=vControl();
   else if(view==='usados')m.innerHTML=vUsados();
   else if(view==='gastos')m.innerHTML=vGastos();
+  else if(view==='hist')m.innerHTML=vHist();
   else if(view==='gasto'){m.innerHTML=vGasto();gAviso();gDocsPintar()}
   else if(view==='usadoNuevo')m.innerHTML=vUsadoNuevo();
   else if(view==='usado'){m.innerHTML=vUsado();uAvisoVenta(USD().find(x=>x.id===curU))}
@@ -651,6 +653,7 @@ function nifConocido(nif){
   for(const u of USD()){if(u.deleted)continue;const v=u.compra?.vend;if(v&&nifN(v.dni)===n)R.push({f:u.compra.fecha||'',d:{dt:v.dtipo,nombre:v.nombre,dom:v.dom,cp:v.cp,tel:v.tel},de:'compra '+u.compra.num});
     for(const f of u.facturas||[])if(nifN(f.cliente?.nif)===n)R.push({f:f.fecha||'',d:{nombre:f.cliente.nombre,dom:f.cliente.dom,cp:f.cliente.cp},de:'factura '+f.num})}
   for(const i of DB.items)for(const f of i.facturas||[])if(nifN(f.cliente?.nif)===n)R.push({f:f.fecha||'',d:{nombre:f.cliente.nombre,dom:f.cliente.dom,cp:f.cliente.cp},de:'factura '+f.num});
+  if(typeof HIST==='function')for(const f of HIST())if(nifN(f.cli?.nif)===n&&!HIST_GEN.test(f.cli?.nombre||''))R.push({f:f.fecha||'',d:{nombre:f.cli.nombre,dom:[f.cli.dom,f.cli.pob].filter(Boolean).join(', '),cp:f.cli.cp,tel:f.cli.tel},de:'factura antigua '+f.num});
   return R.sort((a,b)=>b.f.localeCompare(a.f))[0]||null;
 }
 const NIF_DT={c_dni:'c_dtipo',uv_dni:'uv_dtipo',uc_nif:'uc_dtipo'};
@@ -668,6 +671,7 @@ function nifPintar(inp,rellenar){
       if(n){t+=' · datos rellenados de '+k.de;if(inp.id==='uc_nif')uAvisoVenta(USD().find(x=>x.id===curU))}
       else if(k.d.nombre)t+=' · cliente conocido ('+k.de+')'}}
   h.textContent=t;
+  if(typeof histPorNIF==='function'){const L=histPorNIF(inp.value);if(L.length){const b=document.createElement('button');b.type='button';b.className='lnk';b.dataset.hnif=inp.value;b.textContent=' · 📜 '+L.length+' factura'+(L.length>1?'s':'')+' antigua'+(L.length>1?'s':'');h.append(b)}}
 }
 document.addEventListener('input',e=>{if(NIF_CAMPOS[e.target.id])nifPintar(e.target,nifCheck(e.target.value,V(NIF_DT[e.target.id]))?.ok)});
 document.addEventListener('change',e=>{if(NIF_CAMPOS[e.target.id])nifPintar(e.target,true);const k=Object.keys(NIF_DT).find(k=>NIF_DT[k]===e.target.id);if(k&&$('#'+k))nifPintar($('#'+k),false)});
@@ -675,6 +679,7 @@ async function nifConfirmar(v,quien,dt){const r=nifCheck(v,dt);if(!r||r.ok)retur
 
 /* módulo usados → js/mod-usados.js */
 /* módulo gastos → js/mod-gastos.js */
+/* módulo historial → js/mod-historial.js */
 /* módulo control → js/mod-control.js */
 /* módulo reconocedor → js/mod-reconocedor.js */
 /* ================= CLIENTE CONOCIDO ================= */
@@ -899,8 +904,10 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v41.1',APP_FECHA='13/12/2026';
+const APP_VER='v42.1',APP_FECHA='14/12/2026';
 const NOVEDADES=[
+ ['v42.1','14/12/2026',['Resguardo en PDF para el cliente (WhatsApp o email): una sola hoja A4, arriba su ejemplar y abajo las condiciones generales. El resguardo impreso no cambia (ejemplar del taller y del cliente, y las condiciones detrás).']],
+ ['v42','14/12/2026',['Historial de facturas antiguas: se importa el Excel de Contasimple (Exportación avanzada) y queda para consultar. Registro → «📜 Historial de facturas antiguas».','Búsqueda por nombre, NIF, teléfono, nº de factura o reparación, con detalle de cada factura, cobros y garantía orientativa.','Al escribir el NIF de un cliente antiguo, la app rellena sus datos y enseña sus facturas anteriores.','Nuevo módulo mod-historial.js y tabla sat_hist en Supabase.']],
  ['v41.1','13/12/2026',['La pestaña «Gastos» se ve siempre. Al entrar pide la contraseña del Modo Dios una sola vez, hasta que cierres la app.']],
  ['v41','13/12/2026',['Nueva pestaña «Gastos»: apunta facturas, tickets y recibos con su foto o PDF (justificante). La app puede leer los datos de la foto del ticket.','Trimestre: borradores de los modelos 303 (IVA), 115 (retención del alquiler) y 111 (retenciones a profesionales) con sus casillas y plazos, juntando las facturas emitidas en la app y los gastos.','Alquiler del local: se configura una vez y cada mes se crea el recibo con su IVA y su retención. La app avisa si falta algún mes.','Exportación del trimestre: libro de facturas recibidas (Excel), zip con todos los justificantes y resumen en PDF.','Nuevo módulo mod-gastos.js. Hay que ejecutar el supabase.sql nuevo (tablas de gastos).']],
  ['v40','12/12/2026',['La app se divide en archivos: núcleo (core.js) y módulos aparte (facturas, usados, etiquetas, reconocedor y panel del local). Cada módulo tiene su versión, que se ve en Ayuda → Acerca de. Para un cambio en un módulo basta con subir ese archivo y sw.js.','Las librerías grandes (PDF, nube, QR, NIIMBOT) van en archivos propios: el navegador las guarda y la app carga más rápido.','Sin cambios en el funcionamiento.']],
@@ -1086,6 +1093,11 @@ function vHelp(){
     <li><b>Exportar:</b> libro de facturas recibidas (Excel), zip con todos los justificantes del trimestre y resumen en PDF.</li>
     <li>Los justificantes se guardan reducidos en la nube privada (solo usuarios con sesión). No se pierden aunque cambies de móvil. Consérvalos al menos 6 años.</li></ul>
     <div class="tip">Son borradores para ayudarte: compara siempre las casillas con el formulario de Hacienda antes de presentar. La contabilidad anual, el Impuesto de Sociedades (200) y las cuentas anuales van aparte.</div>`)}
+  ${sec('historial','Historial de facturas antiguas (Contasimple)',`<ul>
+    <li>Registro → «📜 Historial de facturas antiguas». Busca por nombre, NIF, teléfono, nº de factura o reparación, y filtra por año. Toca una factura para verla entera, con sus cobros y una <b>garantía orientativa</b> (3 meses reparación, 12 meses usado).</li>
+    <li>Al escribir el NIF de un cliente en una entrada, si tiene facturas antiguas, la app rellena sus datos y muestra «📜 N facturas antiguas».</li>
+    <li><b>Importar:</b> en Contasimple, Ventas → Exportar → Exportación avanzada. Elige el año, marca «Listado Facturas», «Incluir el detalle de las facturas» y «de los Pagos/Cobros», formato Excel. En la app, abre el historial → «Importar de Contasimple» (pide el Modo Dios). Importa un año detrás de otro; si repites uno, se actualiza sin duplicar.</li>
+    <li>Es solo consulta: estas facturas <b>no cuentan</b> para el 303 ni para los demás modelos de la app. Se sincroniza con vuestra nube privada. No se guardan números de cuenta ni de tarjeta.</li></ul>`)}
   ${sec('control','Panel de control y vista sencilla',`<ul>
     <li>La pestaña <b>🎛 Control</b> reúne los mandos del local: cartel exterior, persiana, ventilación, luz exterior, estado de la alarma y calidad del aire.</li>
     <li>Por ahora solo funciona el <b>cartel</b> (botón ABRIR). Los demás módulos aparecen como «Sin instalar» hasta que se monte su aparato.</li>
@@ -1211,6 +1223,7 @@ function vReg(){
   const meses=[...new Set(DB.items.map(i=>(i.fRec||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const mn=m=>{const[y,mo]=m.split('-');return['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][+mo-1]+' '+y};
   return `<h2>Registro interno<button class="hl" data-help="registro" aria-label="Ayuda">?</button></h2>
+  <div class="bar" style="margin-bottom:8px"><button class="btn" onclick="go('hist')">📜 Historial de facturas antiguas (Contasimple)</button></div>
   <div class="rleg"><button data-rest="todos" class="${rEst==='todos'?'on':''}" style="background:#fff;border-color:${rEst==='todos'?'#16181a':'var(--line)'}">Todos<b>${all.length}</b></button>
     ${Object.keys(REGN).map(k=>`<button data-rest="${k}" class="${rEst===k?'on':''}" style="background:${REGC[k]}">${REGN[k]}<b>${cnt[k]||0}</b></button>`).join('')}</div>
   <div class="bar card"><input id="rq" placeholder="Buscar nº, cliente, teléfono, aparato, factura…" value="${esc(rQ)}" style="flex:2 1 220px">
@@ -1511,6 +1524,11 @@ function resgDoc(it){
   return{css:RESG_CSS,pages:[`<div class="page">${resgHalf(it,'EJEMPLAR PARA '+esc(DB.cfg.empresa.nombre.replace(/,? ?S\.L\.?$/,'').toUpperCase()),true)}${resgHalf(it,'EJEMPLAR PARA EL CLIENTE',false)}</div>`,
   `<div class="page">${backTaller}${back.replace('<div class="half">','<div class="half"><span class="cut">✂ cortar por aquí</span>')}</div>`]};
 }
+/* v42.1: PDF para el cliente (WhatsApp / email): una sola hoja A4 — arriba su ejemplar, abajo las condiciones generales */
+function resgDocCliente(it){
+  const h=resgHalf(it,'EJEMPLAR PARA EL CLIENTE',false).replace(/<span class="cut">[^<]*<\/span>/g,'').replace(/generales del dorso/g,'generales de abajo');
+  return{css:RESG_CSS,pages:[`<div class="page">${h}<div class="half"><div class="cg">${COND}</div></div></div>`]};
+}
 function presuDoc(it){
   const p=it.presu||{lineas:[]},e=DB.cfg.empresa,s=ser(it),val=addD(p.fecha||today(),DB.cfg.validez),b=bonAplica(it);
   const k=calc(it,b===true),Cn=calc(it,true),oferta=b===null&&bonPctOf(it)>0,bonTxt=it.cli.habitual?'cliente habitual':'aceptado dentro de plazo';
@@ -1567,10 +1585,10 @@ async function enviarMailPDF(it,d,nombre,asunto,cuerpo){
 }
 async function ejecutarEnvio(it,k,x={}){
   let ok=false;const emp=DB.cfg.empresa.nombre;
-  if(k==='resgMail')ok=await enviarMailPDF(it,resgDoc(it),'Resguardo '+it.code+'.pdf','Resguardo de depósito '+it.code+' · '+emp,'Le adjuntamos el resguardo de depósito '+it.code+' de su aparato.\n'+emp);
+  if(k==='resgMail')ok=await enviarMailPDF(it,resgDocCliente(it),'Resguardo '+it.code+'.pdf','Resguardo de depósito '+it.code+' · '+emp,'Le adjuntamos el resguardo de depósito '+it.code+' de su aparato.\n'+emp);
   if(k==='presuMail'){ok=await enviarMailPDF(it,presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+' · '+emp,presuTexto(it));if(ok)(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'email'})}
   if(k==='facMail'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await enviarMailPDF(it,facDoc(f),'Factura '+f.num+'.pdf','Factura '+f.num+' · '+emp,facTexto(f,true))}
-  if(k==='resg')ok=await compartirPDF(resgDoc(it),'Resguardo '+it.code+'.pdf','Resguardo de depósito '+it.code+' · '+DB.cfg.empresa.nombre);
+  if(k==='resg')ok=await compartirPDF(resgDocCliente(it),'Resguardo '+it.code+'.pdf','Resguardo de depósito '+it.code+' · '+DB.cfg.empresa.nombre);
   if(k==='presu'){ok=await compartirPDF(presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+'. Para aceptarlo, responda: ACEPTO EL PRESUPUESTO '+it.code);if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'PDF'})}}
   if(k==='presuTxt'){ok=abrirWa(it.cli.tel,presuTexto(it));if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'WhatsApp'})}}
   if(k==='fac'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await compartirPDF(facDoc(f),'Factura '+f.num+'.pdf',facTexto(f,true))}
@@ -2046,7 +2064,7 @@ document.addEventListener('click',async e=>{
 });
 $('#fs').addEventListener('click',()=>{if(dirty&&fileH)writeFile(true)});
 
-const ponerT=()=>{window.__t={reg:()=>regDoc(),etq:(id,n)=>etqDoc(DB.items.find(i=>i.id===id),n),resgDoc:id=>resgDoc(DB.items.find(i=>i.id===id)),presuDoc:id=>presuDoc(DB.items.find(i=>i.id===id)),cur:()=>cur,db:()=>DB,render:()=>render(),bcSVG,placaSugerir,view:()=>view,garDraft:()=>garDraft,save:()=>save(),today,addD};};
+const ponerT=()=>{window.__t={reg:()=>regDoc(),etq:(id,n)=>etqDoc(DB.items.find(i=>i.id===id),n),resgDoc:id=>resgDoc(DB.items.find(i=>i.id===id)),resgCli:id=>resgDocCliente(DB.items.find(i=>i.id===id)),presuDoc:id=>presuDoc(DB.items.find(i=>i.id===id)),cur:()=>cur,db:()=>DB,render:()=>render(),bcSVG,placaSugerir,view:()=>view,garDraft:()=>garDraft,save:()=>save(),today,addD};};
 const arrancar=()=>{ponerT();return load().then(()=>{render();abrirPorHash()||setTimeout(abrirPorHash,3000);setTimeout(copiaAuto,1500);diosPintar()})};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',arrancar);else arrancar();
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
