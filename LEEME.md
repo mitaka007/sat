@@ -11,6 +11,7 @@ App del taller de ELDOMTECS, S.L.: entradas, resguardos, etiquetas, presupuestos
 | `js/mod-facturas.js` | Módulo Facturas |
 | `js/mod-usados.js` | Módulo Usados: compra y venta (REBU) |
 | `js/mod-gastos.js` | Módulo Gastos: justificantes y trimestre (303, 115, 111) |
+| `js/mod-historial.js` | Historial de facturas antiguas (importación de Contasimple) |
 | `js/mod-etiquetas.js` | Módulo Etiquetas NIIMBOT |
 | `js/mod-reconocedor.js` | Módulo Reconocer Thermomix y leer la placa (fotos) |
 | `js/mod-control.js` | Módulo Panel del local: cartel, persiana, ventilación, alarma |

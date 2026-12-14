@@ -136,3 +136,16 @@ create index if not exists sat_gastos_docs_g on sat_gastos_docs (gasto_id);
 alter table sat_gastos_docs enable row level security;
 drop policy if exists sat_gastos_docs_auth on sat_gastos_docs;
 create policy sat_gastos_docs_auth on sat_gastos_docs for all to authenticated using (true) with check (true);
+
+-- ===== v42: historial de facturas antiguas (Contasimple) =====
+create table if not exists sat_hist (
+  id         text primary key,
+  data       jsonb not null,
+  updated_at timestamptz not null default now()
+);
+drop trigger if exists sat_hist_touch on sat_hist;
+create trigger sat_hist_touch before insert or update on sat_hist for each row execute function sat_touch();
+create index if not exists sat_hist_upd on sat_hist (updated_at);
+alter table sat_hist enable row level security;
+drop policy if exists sat_hist_auth on sat_hist;
+create policy sat_hist_auth on sat_hist for all to authenticated using (true) with check (true);
