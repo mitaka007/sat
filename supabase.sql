@@ -183,3 +183,7 @@ revoke all on function sat_llave(text) from public;
 revoke all on function sat_borrado_hecho(text) from public;
 grant execute on function sat_llave(text) to anon, authenticated;
 grant execute on function sat_borrado_hecho(text) to anon, authenticated;
+
+-- v45.4: permisos de las tablas nuevas (sin esto la app da "permission denied")
+grant select, insert, update, delete on table sat_dispositivos, sat_gastos, sat_gastos_docs, sat_hist to authenticated;
+revoke all on table sat_dispositivos, sat_gastos, sat_gastos_docs, sat_hist from anon;

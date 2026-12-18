@@ -950,8 +950,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v45.4',APP_FECHA='17/12/2026';
+const APP_VER='v45.5',APP_FECHA='17/12/2026';
 const NOVEDADES=[
+ ['v45.5','18/12/2026',['Facturas de venta de usados: llevan al dorso las condiciones generales de venta (garantía pactada, qué cubre y qué no, devoluciones, transporte e instalación, REBU, protección de datos) con casilla de firma del comprador. Imprimir a doble cara.']],
  ['v45.4','18/12/2026',['Tablero en el móvil: las columnas vacías se quedan en una franja fina con el nombre en vertical, y las demás ya no ocupan toda la altura de la pantalla.']],
  ['v45.3','18/12/2026',['Verifactu preparado pero DESACTIVADO: huella encadenada, QR tributario y registros para Hacienda listos para cuando sea obligatorio (anunciado: octubre de 2028). De momento no cambia nada en las facturas. En Ajustes (Modo Dios) hay una simulación con las facturas ya emitidas.']],
  ['v45.2','17/12/2026',['Presupuesto y facturas (también las de usados): la cabecera lleva ahora «MASMASTERS · SERVICIO TÉCNICO», igual que el resguardo.']],

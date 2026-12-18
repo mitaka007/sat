@@ -127,8 +127,27 @@ function ventaDoc(f,borrador){
   <div class="sec"><table><tr><th>Concepto</th><th class="n">Cant.</th><th class="n">Importe</th></tr>${f.lineas.map(l=>`<tr><td>${esc(l.desc)}</td><td class="n">${l.cant}</td><td class="n">${eur(l.imp)}</td></tr>`).join('')}</table>${tot}</div>
   ${f.pago?`<p>Forma de pago: <b>${esc(f.pago)}</b></p>`:''}
   ${typeof vfBloqueFactura==='function'?vfBloqueFactura(f):''}
-  <div class="pie">${neg?'':garUsadoTxt(f)}</div></div>`]};
+  <div class="pie">${neg?'':garUsadoTxt(f)+' <b>Condiciones generales al dorso.</b>'}</div></div>`].concat(neg?[]:[condUsadosHTML(f)])};
 }
+/* v45.5: condiciones generales de venta de usados (dorso de la factura) */
+function condUsadosHTML(f){const e={...DB.cfg.empresa,...(f.emisor||{})},g=f.gar||12,P=(t,x)=>`<p><b>${t}</b> ${x}</p>`;
+  return `<div class="page cond-us" style="font-size:8.6pt;line-height:1.32">
+  <h2 style="text-align:center;margin:0 0 1mm;font-size:11.5pt">CONDICIONES GENERALES DE VENTA DE APARATOS DE SEGUNDA MANO</h2>
+  <p style="text-align:center;margin:0 0 3mm">${esc(e.nombre)} · NIF ${esc(e.cif)} · MASMASTERS Servicio Técnico · ${esc(e.dir)} · ${esc(e.cp)}${e.tel?' · Tel. '+esc(e.tel):''}${e.email?' · '+esc(e.email):''}</p>
+  ${P('1. El aparato.','Se vende un aparato usado, revisado y probado en nuestro taller, en el estado descrito en la factura. Las marcas de uso, arañazos o diferencias de aspecto propias de un aparato de segunda mano, visibles en el momento de la compra, no se consideran defecto.')}
+  ${P(`2. Garantía de ${g} meses.`,`El comprador y ${esc(e.nombre)} pactan expresamente una garantía de <b>${g} meses desde la entrega</b>, como permite el artículo 120.1 de la Ley General para la Defensa de los Consumidores y Usuarios para bienes de segunda mano. Durante ese plazo se presume que cualquier falta de conformidad ya existía en la entrega, salvo prueba en contrario (art. 121).`)}
+  ${P('3. Qué cubre.','Cualquier fallo de funcionamiento que impida el uso normal del aparato. Elegiremos con el comprador la solución: reparación o sustitución por un aparato equivalente. Si no es posible o no se hace en un plazo razonable, el comprador podrá pedir una rebaja del precio o la devolución del importe. La reparación en garantía es <b>gratuita</b>, incluidas las piezas, la mano de obra y, en aparatos que no se puedan traer al taller, la recogida y entrega. El plazo de garantía se suspende mientras el aparato está en reparación.')}
+  <p><b>4. Qué no cubre.</b> Desgaste normal de piezas de uso (juntas, gomas, filtros, escobillas, bombillas, mandos a distancia y accesorios) · golpes, caídas, humedad, cal, cortes o subidas de tensión, instalación incorrecta y uso distinto al doméstico · manipulación, instalación o reparación por personas ajenas a ${esc(e.nombre)} · daños en el transporte cuando lo realice el propio comprador.</p>
+  ${P('5. Entrega, transporte e instalación.','Si el aparato se lleva a domicilio, el transporte se cobra aparte según la factura. Rogamos comprobar el aparato a la entrega y comunicarnos cualquier daño visible en ese momento. La instalación se puede contratar con nosotros y se cobra aparte según la factura; si la hacemos nosotros, también queda cubierta por la garantía.')}
+  ${P('6. Cómo reclamar.',`Presente la factura en el taller${e.tel?' o llámenos al '+esc(e.tel):''}. Para aparatos grandes, coordinaremos la recogida. La factura es el justificante de la garantía: consérvela.`)}
+  ${P('7. Devoluciones.','No se admiten devoluciones por cambio de opinión: las compras en el establecimiento no tienen derecho legal de desistimiento. Solo se devuelve el importe cuando, dentro de la garantía, el aparato no se puede reparar ni sustituir por otro equivalente (punto 3).')}
+  ${P('8. Régimen fiscal.','Operación sujeta al régimen especial de los bienes usados (artículos 135 y siguientes de la Ley 37/1992 del IVA). El IVA está incluido en el precio y no se desglosa en la factura.')}
+  ${P('9. Protección de datos.',`Responsable: ${esc(e.nombre)}${/\.$/.test(e.nombre)?'':'.'} Finalidad: gestionar la venta, la factura y la garantía. Base: contrato y obligación legal. No se ceden datos salvo obligación legal. Puede ejercer sus derechos${e.email?' en '+esc(e.email):''} y reclamar ante la Agencia Española de Protección de Datos (aepd.es).`)}
+  ${P('10. Reclamaciones.','Hay hojas oficiales de reclamaciones a su disposición en el establecimiento.')}
+  <div style="border:1px solid #000;border-radius:2mm;padding:3mm;margin-top:4mm">
+   <b>Conformidad del comprador.</b> He sido informado de estas condiciones antes de la compra y acepto expresamente el plazo de garantía de ${g} meses. Factura nº ${esc(f.num||'—')}.
+   <div style="display:flex;gap:6mm;margin-top:9mm"><div style="flex:2;border-top:1px solid #000;padding-top:1mm">Nombre y DNI</div><div style="flex:2;border-top:1px solid #000;padding-top:1mm">Firma</div><div style="flex:1;border-top:1px solid #000;padding-top:1mm">Fecha</div></div>
+  </div></div>`}
 function garUsadoTxt(f){const e=f.emisor;return`<b>Garantía: ${f.gar||12} meses desde la entrega (${fd(f.fOper||f.fecha)}), hasta el ${fd(addM(f.fOper||f.fecha,f.gar||12))}.</b> Bien de segunda mano. Garante: ${esc(e.nombre)}, ${esc(e.dir)}, ${esc(e.cp)}. Para usarla, presente esta factura.`}
 
 /* ---------- libro REBU (art. 51 RIVA) ---------- */

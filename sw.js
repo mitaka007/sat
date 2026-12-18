@@ -1,6 +1,6 @@
 // Copia local de la app para que funcione sin conexión.
 // Cambia VERSION cada vez que subas cualquier archivo nuevo (index.html, core.js o un módulo).
-const VERSION = 'sat-v45.4';
+const VERSION = 'sat-v45.5';
 const FILES = ['./', './index.html', './privacidad.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   './js/lib-html2pdf.js', './js/lib-supabase.js', './js/lib-qrcode.js', './js/lib-niimblue.js',
   './js/core.js', './js/mod-facturas.js', './js/mod-usados.js', './js/mod-gastos.js', './js/mod-historial.js', './js/mod-seguridad.js', './js/mod-datos.js', './js/mod-verifactu.js', './js/mod-etiquetas.js', './js/mod-reconocedor.js', './js/mod-control.js'];
