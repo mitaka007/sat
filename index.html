@@ -104,6 +104,7 @@ body.diosOn .diosT{display:inline}
 .board .col h3{font-size:14px;margin:2px 4px 8px;display:flex;justify-content:space-between}
 .board .bc{background:#fff;border:1px solid var(--line);border-left:5px solid #999;border-radius:8px;padding:7px 8px;margin-bottom:7px;cursor:pointer;font-size:13px}
 .board .bc b{font-size:14px}.board .bc .note{font-size:12px}
+@media(max-width:700px){.board{display:flex;align-items:flex-start;scroll-snap-type:x proximity}.board .col{flex:0 0 80vw;min-height:0;scroll-snap-align:start}.board .col.vacia{flex:0 0 42px;padding:8px 4px}.board .col.vacia h3{writing-mode:vertical-rl;transform:rotate(180deg);margin:0 auto;gap:8px;font-size:12px;white-space:nowrap}.board .col.vacia>p{display:none}}
 .cliHint{background:var(--acc2);border-radius:8px;padding:8px 10px;margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .warnc{background:var(--warnbg);border-color:#e3b3ae}.ambc{background:var(--ambbg);border-color:#f0d9a8}
 .pz{display:inline-block;font-size:12px;font-weight:600;border-radius:6px;padding:1px 6px;margin-left:4px}
@@ -195,6 +196,7 @@ dialog::backdrop{background:#0007}
     <button data-v="usados" data-dios>Usados</button>
     <button data-v="gastos">Gastos</button>
     <button data-v="reg" data-dios>Registro</button>
+    <button data-v="datos" data-dios>📇 Datos</button>
     <button data-v="cfg" data-dios>Ajustes</button>
     <button data-v="help">Ayuda</button>
   </nav>
@@ -213,6 +215,9 @@ dialog::backdrop{background:#0007}
 <script src="js/mod-usados.js"></script>
 <script src="js/mod-gastos.js"></script>
 <script src="js/mod-historial.js"></script>
+<script src="js/mod-seguridad.js"></script>
+<script src="js/mod-datos.js"></script>
+<script src="js/mod-verifactu.js"></script>
 <script src="js/mod-etiquetas.js"></script>
 <script src="js/mod-reconocedor.js"></script>
 <script src="js/mod-control.js"></script>

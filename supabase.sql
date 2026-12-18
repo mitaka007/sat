@@ -4,7 +4,7 @@
 -- Entradas (cada aparato). "data" guarda toda la ficha.
 create table if not exists sat_items (
   id         text primary key,
-  code       text unique,
+  code       text,
   data       jsonb not null,
   deleted    boolean not null default false,
   updated_at timestamptz not null default now()
@@ -38,6 +38,9 @@ create index if not exists sat_fotos_item on sat_fotos (item_id);
 -- La hora de modificación la pone siempre el servidor.
 create or replace function sat_touch() returns trigger language plpgsql as $$
 begin new.updated_at := now(); return new; end $$;
+-- El nº de entrada no se puede repetir entre las entradas vivas (las borradas no cuentan).
+alter table sat_items drop constraint if exists sat_items_code_key;
+create unique index if not exists sat_items_code_vivos on sat_items (code) where not deleted;
 drop trigger if exists sat_items_touch on sat_items;
 create trigger sat_items_touch before insert or update on sat_items for each row execute function sat_touch();
 drop trigger if exists sat_config_touch on sat_config;
@@ -149,3 +152,34 @@ create index if not exists sat_hist_upd on sat_hist (updated_at);
 alter table sat_hist enable row level security;
 drop policy if exists sat_hist_auth on sat_hist;
 create policy sat_hist_auth on sat_hist for all to authenticated using (true) with check (true);
+
+-- ===== v44: dispositivos y borrado remoto =====
+create table if not exists sat_dispositivos (
+  id          text primary key,
+  nombre      text,
+  ua          text,
+  ultimo      timestamptz not null default now(),
+  creado      timestamptz not null default now(),
+  llave       text,
+  borrar      boolean not null default false,
+  pedido_por  text,
+  pedido_at   timestamptz,
+  borrado_at  timestamptz
+);
+alter table sat_dispositivos enable row level security;
+drop policy if exists sat_dispositivos_auth on sat_dispositivos;
+create policy sat_dispositivos_auth on sat_dispositivos for all to authenticated using (true) with check (true);
+-- Funciones que un aparato puede llamar AUNQUE su sesión esté cerrada (solo con su id secreto):
+create or replace function sat_llave(dev text) returns json language sql security definer set search_path = public as $$
+  select case when d.id is null then json_build_object('existe', false)
+              when d.borrar then json_build_object('borrar', true)
+              else json_build_object('borrar', false, 'llave', d.llave) end
+  from (select 1) x left join sat_dispositivos d on d.id = dev;
+$$;
+create or replace function sat_borrado_hecho(dev text) returns void language sql security definer set search_path = public as $$
+  update sat_dispositivos set borrado_at = now(), llave = null where id = dev and borrar;
+$$;
+revoke all on function sat_llave(text) from public;
+revoke all on function sat_borrado_hecho(text) from public;
+grant execute on function sat_llave(text) to anon, authenticated;
+grant execute on function sat_borrado_hecho(text) to anon, authenticated;

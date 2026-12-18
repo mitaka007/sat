@@ -24,7 +24,7 @@ const idbSet=(k,v)=>new Promise((ok,ko)=>{const t=idb.transaction('kv','readwrit
 
 const DEF={
   cfg:{empresa:{nombre:'ELDOMTECS, S.L.',cif:'B-40500209',dir:'C/ Almazora, 42 bajo',cp:'46010 València',tel:'96 336 95 49',tel2:'',email:'eldomtecs@gmail.com'},personal:[],
-    iva:21,alm:1,almGrande:5,validez:30,etq:{w:54,h:17},
+    iva:21,alm:1,almGrande:5,transp:{ida:'',vuelta:''},validez:30,etq:{w:54,h:17},
     ser:{TM:{nombre:'Thermomix, placas y cafeteras superautomáticas',tarifa:50,bonif:0,rev:20,min:60},G:{nombre:'General',tarifa:50,bonif:0,rev:0,min:30}},v:3},
   cont:{TM:{year:new Date().getFullYear(),n:0},G:{year:new Date().getFullYear(),n:0}},
   items:[]
@@ -33,16 +33,20 @@ let DB=null,fileH=null,dirty=false;
 
 async function load(){
   try{idb=await idbOpen();DB=await idbGet('db');fileH=await idbGet('fileH')}catch(e){console.log(e)}
+  if(typeof segAbrir==='function')DB=await segAbrir(DB);   // v44: descifrar / orden de borrado
+  try{diosFallos=(await idbGet('diosF'))||diosFallos}catch(e){}
   if(!DB)DB=structuredClone(DEF);
   DB.cfg=Object.assign(structuredClone(DEF.cfg),DB.cfg);
   const migr=migrateCfg(DB.cfg);
   try{DEVN=(await idbGet('dev'))||'';YO=(await idbGet('yo'))||'';WAT=!!(await idbGet('waTaller'));WAPREF=(await idbGet('waPref'))||'preguntar';FIRPREF=(await idbGet('firPref'))||'preguntar';ULTOPC=(await idbGet('ultOpc'))||null}catch(e){}
   await cloudInit();
+  if(typeof segLatido==='function')segLatido();
   if(migr&&SB){st().cfgDirty=true;sync()}
   fsStatus();
 }
+const guardarDB=async()=>idbSet('db',typeof segCifrar==='function'?await segCifrar(DB):DB);
 async function save(){
-  try{await idbSet('db',DB)}catch(e){toast('No se pudo guardar en el navegador');console.log(e)}
+  try{await guardarDB()}catch(e){toast('No se pudo guardar en el navegador');console.log(e)}
   if(SB)sync();
   await writeFile(false);
 }
@@ -162,7 +166,7 @@ async function sync(){
     try{if(await syncUsados())ch=true;usadosErr=''}catch(e){console.log(e);usadosErr=/sat_usados|relation|schema/i.test(String(e?.message||e))?'Falta la tabla de usados en Supabase: ejecuta el supabase.sql nuevo.':'Usados: no se pudo sincronizar ('+(e?.message||e)+')'}
     try{if(await syncHist())ch=true;histErr=''}catch(e){console.log(e);histErr=/sat_hist|relation|schema/i.test(String(e?.message||e))?'Falta la tabla del historial en Supabase: ejecuta el supabase.sql nuevo.':'Historial: no se pudo sincronizar ('+(e?.message||e)+')'}
     try{if(await syncGastos())ch=true;gastosErr=''}catch(e){console.log(e);gastosErr=/sat_gastos|relation|schema/i.test(String(e?.message||e))?'Falta la tabla de gastos en Supabase: ejecuta el supabase.sql nuevo.':'Gastos: no se pudo sincronizar ('+(e?.message||e)+')'}
-    await idbSet('db',DB);
+    await guardarDB();
     lastSyncT=new Date();cloudMsg='';if(ch||pendRender)softRender();
   }catch(e){
     console.log(e);const m=String(e?.message||e);
@@ -176,7 +180,7 @@ async function sync(){
 function softRender(){
   const a=document.activeElement;
   if(a&&a.closest('#main')&&a.matches('input,textarea,select')){pendRender=true;return}
-  if($('#dlg').open||view==='cartel'||view==='usadoNuevo'||view==='gasto'||view==='hist'||(view==='usado'&&V('uc_precio'))){pendRender=true;return}
+  if($('#dlg').open||view==='cartel'||view==='usadoNuevo'||view==='gasto'||view==='hist'||view==='datos'||(view==='usado'&&V('uc_precio'))){pendRender=true;return}
   pendRender=false;render();
 }
 async function cloudConnect(){
@@ -197,7 +201,7 @@ async function cloudConnect(){
   SB=cli;cloudOk=true;CLOUD={url,key,email};await idbSet('cloud',CLOUD);
   DB.sync={last:'',h:{},base:{},cfgAt:'',del:[],cfgDirty:!cloudIds.size};
   if(!cloudIds.size){const y=new Date().getFullYear();for(const k of Object.keys(DB.cont))if(DB.cont[k].year===y&&DB.cont[k].n)await SB.from('sat_counters').upsert({serie:k,year:y,n:DB.cont[k].n})}
-  await idbSet('db',DB);await sync();render();toast(cloudIds.size?'Conectado: datos descargados de la nube':'Conectado: datos de este aparato subidos a la nube');
+  await guardarDB();await sync();render();toast(cloudIds.size?'Conectado: datos descargados de la nube':'Conectado: datos de este aparato subidos a la nube');
 }
 async function cloudLogout(){
   if(!(await confirmar('¿Cerrar la sesión de la nube en este aparato? Los datos se quedan guardados aquí, pero dejarán de sincronizarse.')))return;
@@ -278,6 +282,10 @@ function retEtq(r,corto){
   if(r.nivel==='ok')return'';
   return r.nivel==='vencido'?`<span class="pz vencido">⛔ Retraso injustificado: ${r.dias} días en ${ESTN[r.estado]}</span>`:`<span class="pz pronto">⏳ ${r.dias} de ${RET_DIAS} días en ${ESTN[r.estado]}</span>`;
 }
+/* v45: transporte (precios con IVA incluido) */
+const transpL=it=>{const o=it.op||{},L=[];if(o.trIda&&num(o.trIdaImp)>0)L.push({k:'ida',t:'Transporte: recogida a domicilio',imp:r2(num(o.trIdaImp))});if(o.trVuelta&&num(o.trVueltaImp)>0)L.push({k:'vuelta',t:'Transporte: entrega a domicilio',imp:r2(num(o.trVueltaImp))});return L};
+document.addEventListener('change',e=>{const m={o_trIda:['o_trIdaImp','ida'],o_trVuelta:['o_trVueltaImp','vuelta']}[e.target.id];if(!m)return;const i=$('#'+m[0]);if(e.target.checked&&i&&!i.value.trim()&&DB.cfg.transp?.[m[1]])i.value=DB.cfg.transp[m[1]];if(e.target.checked&&i&&!i.value.trim())i.focus()});
+const transpTot=it=>r2(transpL(it).reduce((s,x)=>s+x.imp,0));
 function almacenaje(it,hasta){
   if(!it.fAviso||it.fEntrega&&!hasta)return{dias:0,importe:0};
   const fin=hasta||it.fEntrega||today();
@@ -341,6 +349,7 @@ function render(){{const vr=document.getElementById("ver");if(vr&&!vr.textConten
   else if(view==='usados')m.innerHTML=vUsados();
   else if(view==='gastos')m.innerHTML=vGastos();
   else if(view==='hist')m.innerHTML=vHist();
+  else if(view==='datos')m.innerHTML=typeof vDatos==='function'?vDatos():'';
   else if(view==='gasto'){m.innerHTML=vGasto();gAviso();gDocsPintar()}
   else if(view==='usadoNuevo')m.innerHTML=vUsadoNuevo();
   else if(view==='usado'){m.innerHTML=vUsado();uAvisoVenta(USD().find(x=>x.id===curU))}
@@ -494,24 +503,38 @@ function vBoard(){
     const warn=r&&r.nivel!=='ok'?(r.nivel==='vencido'?'⛔ ':'⏳ ')+r.dias+' días':pz&&pz.nivel!=='ok'?(pz.nivel==='vencido'?'⛔ ':'⏳ ')+'presupuesto '+pz.usados+'/5':'';
     return `<div class="bc" data-open="${it.id}" style="border-left-color:${REGC[regEstado(it)]}"><b>${esc(it.code)}</b>${it.piezas?.on?' 📦':''}${it.firmaPend?' ✍':''}<br>${esc(it.cli.nombre||'—')}<br><span class="note">${esc(apTxt(it.ap))}${warn?' · <b style="color:var(--warn)">'+warn+'</b>':''}${a.importe>0?' · almacenaje '+eur(a.importe):''}</span></div>`};
   return `<h2>Tablero del taller<button class="hl" data-help="tablero" aria-label="Ayuda">?</button></h2>
-  <div class="board">${COLS.map(([k,t])=>`<div class="col"><h3><span>${t}</span><span class="note">${G[k].length}</span></h3>${G[k].sort((a,b)=>(a.fRec||'').localeCompare(b.fRec||'')).map(card).join('')||'<p class="note" style="margin:4px">—</p>'}</div>`).join('')}</div>`;
+  <div class="board">${COLS.map(([k,t])=>`<div class="col${G[k].length?'':' vacia'}"><h3><span>${t}</span><span class="note">${G[k].length}</span></h3>${G[k].sort((a,b)=>(a.fRec||'').localeCompare(b.fRec||'')).map(card).join('')||'<p class="note" style="margin:4px">—</p>'}</div>`).join('')}</div>`;
 }
 
 /* ================= MODO DIOS ================= */
 let DIOS_UNTIL=0;
 const diosOn=()=>Date.now()<DIOS_UNTIL;
+/* v44: contraseña del Modo Dios con PBKDF2 (310.000 vueltas, sal aleatoria). La antigua (SHA-256) se convierte sola al usarla. */
+async function diosDerivar(pw,s,it){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);
+  const b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:Uint8Array.from(atob(s),c=>c.charCodeAt(0)),iterations:it},k,256);return btoa(String.fromCharCode(...new Uint8Array(b)))}
+async function diosNuevo(pw){const s=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))),it=310000;return{s,it,h:await diosDerivar(pw,s,it)}}
+const diosPuesta=()=>!!(DB.cfg.dios2||(DB.cfg.diosHash&&DB.cfg.diosHash!=='migrado'));
+let diosFallos={n:0,t:0};
+async function diosComprobar(pw){
+  const ahora=Date.now();if(diosFallos.n>=5&&ahora-diosFallos.t<5*60000){toast('Demasiados intentos: espera 5 minutos');return false}
+  let ok=false;
+  if(DB.cfg.dios2)ok=await diosDerivar(pw,DB.cfg.dios2.s,DB.cfg.dios2.it)===DB.cfg.dios2.h;
+  else if(DB.cfg.diosHash&&DB.cfg.diosHash!=='migrado'){ok=await sha(pw)===DB.cfg.diosHash;if(ok){DB.cfg.dios2=await diosNuevo(pw);DB.cfg.diosHash='migrado';if(SB)st().cfgDirty=true;save()}}
+  diosFallos=ok?{n:0,t:0}:{n:diosFallos.n+1,t:ahora};idbSet('diosF',diosFallos).catch(()=>{});
+  return ok;
+}
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('eldomtecs-dios:'+t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function diosPintar(){document.body.classList.toggle('diosOn',diosOn());const t=$('#diosT');if(t)t.textContent=diosOn()?'MODO DIOS · '+Math.ceil((DIOS_UNTIL-Date.now())/60000)+' min':''}
 async function diosToggle(){
   if(diosOn()){DIOS_UNTIL=0;diosPintar();render();toast('Modo Dios desactivado');return}
-  if(!DB.cfg.diosHash){toast('Primero pon una contraseña en Ajustes → Modo Dios');go('cfg');return}
+  if(!diosPuesta()){toast('Primero pon una contraseña en Ajustes → Modo Dios');go('cfg');return}
   const d=$('#dlg');
   const pw=await new Promise(ok=>{d.innerHTML=`<p style="margin-top:0"><b>Modo Dios</b></p><p class="note">Quita algunos bloqueos durante 15 minutos. Cada vez que se salte uno, la app avisará de lo que falta y lo anotará en el historial.</p><label>Contraseña<input id="dpw" type="password" autocomplete="current-password"></label><div class="bar" style="justify-content:flex-end;margin-top:8px"><button class="btn" value="">Cancelar</button><button class="btn d" value="ok">Activar</button></div>`;
     d.onclick=e=>{const b=e.target.closest('button');if(!b)return;const v=b.value?$('#dpw').value:'';d.close();ok(v)};d.showModal();setTimeout(()=>$('#dpw')?.focus(),50);
     $('#dpw').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const v=$('#dpw').value;d.close();ok(v)}}});
   if(!pw)return;
-  if(await sha(pw)!==DB.cfg.diosHash){toast('Contraseña incorrecta');return}
-  DIOS_UNTIL=Date.now()+15*60000;diosPintar();render();toast('⚡ Modo Dios activado durante 15 minutos');
+  if(!(await diosComprobar(pw))){if(diosFallos.n<5)toast('Contraseña incorrecta');return}
+  DIOS_UNTIL=Date.now()+15*60000;if(typeof datosLlave==='function')datosLlave(pw);diosPintar();render();toast('⚡ Modo Dios activado durante 15 minutos');
 }
 setInterval(()=>{if(DIOS_UNTIL&&!diosOn()){DIOS_UNTIL=0;diosPintar();render();toast('Modo Dios desactivado (15 min)')}else if(diosOn())diosPintar();if(NEXT&&Date.now()>NEXT.until)pararPaso('Siguiente paso desactivado (10 min)')},15000);
 
@@ -663,7 +686,7 @@ function nifPintar(inp,rellenar){
   if(!h){h=document.createElement('span');h.className='nifh';h.style.cssText='display:block;font-size:12px;margin-top:3px;font-weight:600';inp.insertAdjacentElement('afterend',h)}
   const r=nifCheck(inp.value,V(NIF_DT[inp.id]||''));
   if(!r){h.textContent='';return}
-  if(!r.ok){h.style.color='#b42318';h.textContent='✗ '+r.msg;return}
+  if(!r.ok){if(nifLetra(inp.value,V(NIF_DT[inp.id]||''))){h.style.color='#9a6700';h.textContent='Falta la letra';return}h.style.color='#b42318';h.textContent='✗ '+r.msg;return}
   h.style.color='#1a7f37';let t=r.sinComp?'✓ '+r.tipo+' (sin comprobación de letra)':'✓ '+r.tipo+' válido';
   if(r.ue){h.innerHTML='';h.append('✓ '+r.tipo+' · ');const a=document.createElement('a');a.href='https://ec.europa.eu/taxation_customs/vies/';a.target='_blank';a.rel='noopener';a.textContent='comprobar en VIES';h.append(a);return}
   if(rellenar){const k=nifConocido(inp.value),map=NIF_CAMPOS[inp.id];
@@ -675,11 +698,32 @@ function nifPintar(inp,rellenar){
 }
 document.addEventListener('input',e=>{if(NIF_CAMPOS[e.target.id])nifPintar(e.target,nifCheck(e.target.value,V(NIF_DT[e.target.id]))?.ok)});
 document.addEventListener('change',e=>{if(NIF_CAMPOS[e.target.id])nifPintar(e.target,true);const k=Object.keys(NIF_DT).find(k=>NIF_DT[k]===e.target.id);if(k&&$('#'+k))nifPintar($('#'+k),false)});
+/* v45: propone la letra del DNI/NIE; Intro o tocar la propuesta la pone */
+const NIF_SUG=['c_dni','uv_dni','uc_nif','g_pnif','ga_nif'];
+function nifLetra(v,dt){if(dt==='pas'||dt==='ext')return'';const s=String(v||'').toUpperCase().replace(/[\s.\-\/]/g,''),L='TRWAGMYFPDXBNJZSQVHLCKE';let m;
+  if(/^\d{7,8}$/.test(s))return s+L[+s%23];
+  if(m=s.match(/^([XYZ])(\d{7})$/))return s+L[+('XYZ'.indexOf(m[1])+m[2])%23];
+  if(m=s.match(/^([KLM])(\d{7})$/))return s+L[+m[2]%23];return''}
+function nifSug(inp){let b=inp.parentElement.querySelector('.nifsug');const p=nifLetra(inp.value,V(NIF_DT[inp.id]||''));
+  if(!p||document.activeElement!==inp){b?.remove();return}
+  if(!b){b=document.createElement('button');b.type='button';b.className='btn nifsug';b.style.cssText='margin-top:4px;padding:3px 10px;font-size:13px;align-self:flex-start';inp.insertAdjacentElement('afterend',b)}
+  b.dataset.nifsug=inp.id;b.innerHTML='↵ <b>'+esc(p)+'</b> · Intro o toca para ponerla'}
+function nifPoner(inp){const p=nifLetra(inp.value,V(NIF_DT[inp.id]||''));if(!p)return false;inp.value=p;inp.parentElement.querySelector('.nifsug')?.remove();
+  inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));return true}
+document.addEventListener('input',e=>{if(NIF_SUG.includes(e.target.id))nifSug(e.target)});
+document.addEventListener('focusin',e=>{if(NIF_SUG.includes(e.target.id))nifSug(e.target)});
+document.addEventListener('focusout',e=>{if(NIF_SUG.includes(e.target.id))setTimeout(()=>{if(document.activeElement!==e.target&&!document.activeElement?.dataset?.nifsug)nifSug(e.target)},200)});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&NIF_SUG.includes(e.target.id)&&nifPoner(e.target))e.preventDefault()});
+document.addEventListener('pointerdown',e=>{if(e.target.closest('[data-nifsug]'))e.preventDefault()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-nifsug]');if(!b)return;const i=$('#'+b.dataset.nifsug);if(i){nifPoner(i);i.focus()}});
 async function nifConfirmar(v,quien,dt){const r=nifCheck(v,dt);if(!r||r.ok)return true;return confirmar('El '+(r.tipo||'NIF')+' de '+quien+' («'+v+'») no parece correcto: '+r.msg+'. ¿Seguir igualmente?')}
 
 /* módulo usados → js/mod-usados.js */
 /* módulo gastos → js/mod-gastos.js */
 /* módulo historial → js/mod-historial.js */
+/* módulo seguridad → js/mod-seguridad.js */
+/* módulo datos → js/mod-datos.js */
+/* módulo verifactu → js/mod-verifactu.js */
 /* módulo control → js/mod-control.js */
 /* módulo reconocedor → js/mod-reconocedor.js */
 /* ================= CLIENTE CONOCIDO ================= */
@@ -805,6 +849,8 @@ function vForm(it){tipoAnt='';lineaAnt='';
     ${C('o_pruebas','Autoriza pruebas que puedan alterar el aparato o su avería',o.pruebas)}${C('o_digital','Acepta recibir resguardo, presupuesto y factura en PDF por WhatsApp o email',o.digital)}
     ${C('o_piezas','Quiere las piezas sustituidas',o.piezas==='si')}
     ${C('o_grande','Aparato grande (almacenaje '+DB.cfg.almGrande+' €/día)',o.grande)}
+    ${C('o_trIda','🚚 Recogida a domicilio (ida)',o.trIda)}${F('o_trIdaImp','Importe recogida (€ IVA incl.)',o.trIdaImp??'','inputmode="decimal"')}
+    ${C('o_trVuelta','🚚 Entrega a domicilio (vuelta)',o.trVuelta)}${F('o_trVueltaImp','Importe entrega (€ IVA incl.)',o.trVueltaImp??'','inputmode="decimal"')}
     <label>Avisos por<div class="bar">${[['tel','Llamada'],['wa','WhatsApp'],['email','Email']].map(([k,v])=>`<label class="chk"><input type="checkbox" name="av" value="${k}"${(o.avisos||[]).includes(k)?' checked':''}>${v}</label>`).join('')}</div></label>
     ${F('o_rev','Importe revisión (€ IVA incl.)',o.rev,'inputmode="decimal"')}
     ${S('o_revPago','Revisión pagada con',o.revPago||'',[['','No pagada'],['efectivo','Efectivo'],['tarjeta','Tarjeta'],['transferencia','Transferencia']])}
@@ -833,7 +879,7 @@ function vFicha(it){
     ${dl('Recibido',fd(it.fRec)+(persona(it.recibe)?' · por '+persona(it.recibe).nombre:''))}${(p=>p?dl('Plazo',(p.nivel==='vencido'?'⛔ ':p.nivel==='pronto'?'⏳ ':'')+plazoTxt(p)):'')(plazoPresu(it))}${(r=>{const t=retEtq(r);return t?'<dt>Atención</dt><dd>'+t+'</dd>':''})(retraso(it))}${dl('Cliente',it.cli.nombre)}${dl('Teléfono',[it.cli.tel,it.cli.tel2].filter(Boolean).join(' · '))}${dl('Email',it.cli.email)}
     ${dl('Aparato',apTxt(it.ap))}${dl('Nº de serie',it.ap.nserie)}${dl('Accesorios',it.ap.acc)}
     ${dl('Estado visible',it.ap.estado)}${it.ap.manip==='si'?'<dt>Manipulado</dt><dd><b>Sí, abierto o manipulado antes</b></dd>':''}${dl('Avería indicada',it.ap.averia)}
-    ${dl('Revisión',it.op.revPago?eur(num(it.op.rev))+' pagada ('+it.op.revPago+')':'No pagada')}${dl('Renuncia presupuesto',it.op.renuncia?'Autoriza hasta '+eur(num(it.op.renuncia)):'')}
+    ${dl('Revisión',it.op.revPago?eur(num(it.op.rev))+' pagada ('+it.op.revPago+')':'No pagada')}${dl('Renuncia presupuesto',it.op.renuncia?'Autoriza hasta '+eur(num(it.op.renuncia)):'')}${dl('Transporte',transpL(it).map(x=>(x.k==='ida'?'recogida':'entrega')+' '+eur(x.imp)).join(' · '))}
   </dl>
   ${it.firmaPend?`<div class="warn" style="margin-top:10px">⏳ Esperando la firma de ${FIRN[it.firmaPend.tipo]} en el móvil del taller… <button class="btn" data-act="firmaCancel">Anular</button></div>`:''}
   <div class="sigrow">${sigOk(it.firma)?`<img class="sigimg" src="${esc(it.firma.img)}" alt="Firma del cliente"><span class="note">Firmado el ${fdt(it.firma.t)}</span><button class="btn" data-act="firmaR">Volver a firmar</button><button class="btn d" data-act="firmaRdel">Borrar firma</button>`
@@ -904,8 +950,15 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v42.1',APP_FECHA='14/12/2026';
+const APP_VER='v45.4',APP_FECHA='17/12/2026';
 const NOVEDADES=[
+ ['v45.4','18/12/2026',['Tablero en el móvil: las columnas vacías se quedan en una franja fina con el nombre en vertical, y las demás ya no ocupan toda la altura de la pantalla.']],
+ ['v45.3','18/12/2026',['Verifactu preparado pero DESACTIVADO: huella encadenada, QR tributario y registros para Hacienda listos para cuando sea obligatorio (anunciado: octubre de 2028). De momento no cambia nada en las facturas. En Ajustes (Modo Dios) hay una simulación con las facturas ya emitidas.']],
+ ['v45.2','17/12/2026',['Presupuesto y facturas (también las de usados): la cabecera lleva ahora «MASMASTERS · SERVICIO TÉCNICO», igual que el resguardo.']],
+ ['v45.1','17/12/2026',['Resguardo: la cabecera lleva ahora «MASMASTERS · SERVICIO TÉCNICO» en el hueco central, también en el PDF del cliente.']],
+ ['v45','17/12/2026',['🚚 Transporte en la entrada: casillas «Recogida a domicilio (ida)» y «Entrega a domicilio (vuelta)», cada una con su importe (IVA incluido). Los precios habituales se ponen en Ajustes → General y se rellenan solos al marcar la casilla. Sale en el resguardo, en la ficha, en el presupuesto (total con transporte) y pasa sola a la factura.','DNI y NIE: al escribir los números, la app propone la letra. Pulsa Intro (o toca la propuesta) y se pone. Funciona en clientes, usados y gastos.','📇 Datos importantes (solo en Modo Dios): teléfonos, cuentas, proveedores, contratos, números de cliente… Cifrados con la contraseña del Modo Dios: la nube solo guarda texto ilegible. Tocar un teléfono llama; 📋 copia el dato.']],
+ ['v44','15/12/2026',['Seguridad (Modo Dios → Ajustes): lista de aparatos con la app y «🧨 Borrar a distancia» un aparato perdido o robado, aunque esté sin conexión en ese momento: se borra en cuanto se conecta.','«Proteger este aparato»: datos locales cifrados; sin internet piden PIN. 5 fallos o el PIN de pánico borran el aparato.','Contraseña del Modo Dios más segura (PBKDF2 con sal aleatoria, mínimo 8 caracteres, espera de 5 minutos tras 5 fallos). La antigua se convierte sola al usarla.','Ayuda de seguridad visible solo en Modo Dios.']],
+ ['v43','14/12/2026',['Cartel exterior: imagen opcional (logo, pictograma o foto) que se reduce a 80 × 40 y alterna con el texto.','Cartel: cuando está cerrado muestra «Abrimos mañana a las 9:30» (o el día que toque), igual que el firmware v0.5.','La vista previa del cartel se comporta igual que el panel real.']],
  ['v42.1','14/12/2026',['Resguardo en PDF para el cliente (WhatsApp o email): una sola hoja A4, arriba su ejemplar y abajo las condiciones generales. El resguardo impreso no cambia (ejemplar del taller y del cliente, y las condiciones detrás).']],
  ['v42','14/12/2026',['Historial de facturas antiguas: se importa el Excel de Contasimple (Exportación avanzada) y queda para consultar. Registro → «📜 Historial de facturas antiguas».','Búsqueda por nombre, NIF, teléfono, nº de factura o reparación, con detalle de cada factura, cobros y garantía orientativa.','Al escribir el NIF de un cliente antiguo, la app rellena sus datos y enseña sus facturas anteriores.','Nuevo módulo mod-historial.js y tabla sat_hist en Supabase.']],
  ['v41.1','13/12/2026',['La pestaña «Gastos» se ve siempre. Al entrar pide la contraseña del Modo Dios una sola vez, hasta que cierres la app.']],
@@ -965,6 +1018,8 @@ function vHelp(){
     <li><b>Tipo, marca y modelo:</b> pulsa la flecha ▾ para ver la lista o empieza a escribir para filtrarla. Si no está en la lista, escríbelo tal cual: se guarda igual y la próxima vez aparece como sugerencia. Al elegir <i>Thermomix</i> la marca se pone sola y el modelo ofrece TM21…TM7; con una cafetera salen Saeco, Philips, Jura y De'Longhi con sus modelos más comunes; con una placa electrónica, las marcas de aire acondicionado. El tipo también elige la serie (TM o G) en las entradas nuevas; puedes cambiarla a mano.</li>
     <li><b>Recibido por:</b> en los móviles se rellena solo con su dueño; en los ordenadores elige la persona. Su nombre y firma salen en el resguardo.</li>
     <li>Son obligatorios el nombre, el teléfono, el tipo de aparato y la avería.</li>
+    <li><b>DNI / NIE:</b> escribe los números y la app propone la letra («↵ 12345678Z»). Pulsa <b>Intro</b> o toca la propuesta y se pone sola.</li>
+    <li><b>🚚 Transporte:</b> en «Opciones del cliente» marca <b>Recogida a domicilio (ida)</b> y/o <b>Entrega a domicilio (vuelta)</b>. El importe (IVA incluido) se rellena con el precio de Ajustes → General y se puede cambiar. Sale en el resguardo, en el presupuesto y pasa sola a la factura. Si la entrega se decide después, márcala con «Editar datos». En una reparación en garantía cubierta no se cobra.</li>
     <li>El teléfono se usa para WhatsApp: vale con o sin espacios; si no lleva prefijo se añade el +34.</li>
     <li><b>Fecha prevista del presupuesto:</b> pon una fecha realista. Si se va a retrasar, avisa al cliente antes de esa fecha y anótalo en «Notas internas».</li>
     <li>Si te equivocas, «Editar datos» en la ficha. El número no cambia.</li></ul>
@@ -1108,7 +1163,9 @@ function vHelp(){
     <li><b>Mensaje:</b> elige una plantilla (vacaciones, festivo, motivos personales, vuelvo en X minutos, inventario, apertura especial o aviso libre), cambia el texto si quieres y pon hasta cuándo. Al pasar esa fecha el cartel vuelve solo al horario.</li>
     <li>Pulsa <b>📡 Publicar en el cartel</b>. El cartel lo recoge en menos de 2 minutos. «Quitar el mensaje» vuelve al horario al momento.</li>
     <li>El panel muestra tildes, ñ, ¡ y ¿ (las mayúsculas Á, Í, Ó, Ú salen sin tilde, y € se escribe EUR). El título cabe en 13 letras.</li>
-    <li>Los festivos no los sabe el cartel: ese día publica la plantilla «Festivo».</li></ul>
+    <li>Los festivos no los sabe el cartel: ese día publica la plantilla «Festivo».</li>
+    <li><b>Imagen:</b> «🖼 Elegir imagen» la reduce a 80 × 40 y la manda con el próximo «Publicar». Alterna con el texto los segundos que elijas. «Quitar imagen» + Publicar la borra del cartel.</li>
+    <li>Cuando está cerrado, el cartel muestra cuándo abre: «Abrimos mañana a las 9:30».</li></ul>
     <div class="tip">Puesta en marcha (una vez): ejecuta el <b>supabase.sql</b> nuevo en Supabase (crea la tabla «cartel», de solo lectura para el cartel) y pon en el firmware la URL de Supabase y la clave publicable (nunca la secreta).</div>`)}
   ${sec('garantia','Aparato que vuelve en garantía',`<ol>
     <li>Busca la entrada original (por nº, nombre o teléfono) y ábrela. Si está recogida, verás «Recogido el … · garantía hasta el …» (3 meses desde la recogida, que es la fecha de la factura).</li>
@@ -1128,6 +1185,29 @@ function vHelp(){
     <li><b>Plantillas de presupuesto:</b> en el presupuesto, «💾 Guardar como plantilla»; la próxima vez, elige «📋 Plantilla…» y «Añadir». La mano de obra toma la tarifa actual. Se borran en Ajustes.</li>
     <li><b>📦 Entregar y facturar:</b> en la tarjeta «Factura», pone la fecha de recogida, emite la factura y te deja imprimirla o enviarla, todo seguido.</li>
     <li><b>QR en la etiqueta:</b> al escanearlo con la cámara del móvil se abre la ficha del aparato. Se puede quitar en Ajustes → Etiquetas.</li></ul>`)}
+  ${diosOn()?sec('verifactu','🧾 Verifactu (preparado, sin usar)',`<ul>
+    <li><b>Qué es:</b> el sistema de Hacienda para que cada factura lleve una huella encadenada y un QR, y se envíe a la AEAT al emitirla. Fecha anunciada de obligación para sociedades: octubre de 2028.</li>
+    <li><b>Estado:</b> la app lo tiene preparado pero <b>desactivado</b>. Las facturas salen como siempre y no se envía nada.</li>
+    <li><b>Probar:</b> Ajustes → «Verifactu · preparado» → «Simular con las facturas emitidas». Comprueba la huella con los ejemplos oficiales de la AEAT y enseña cómo quedaría la cadena y el QR. «XML de la simulación» descarga los registros tal como se enviarían.</li>
+    <li><b>Para activarlo (cuando toque):</b> certificado electrónico de la SL, desplegar la función de envío en el servidor, firmar la declaración responsable y probar en el entorno de pruebas de la AEAT. Se encarga Claude con una versión nueva.</li></ul>`):''}
+  ${diosOn()?sec('datos','📇 Datos importantes (solo se ve en Modo Dios)',`<ul>
+    <li><b>Dónde:</b> con el Modo Dios activo, botón <b>📇 Datos</b> del menú. Al apagarse el Modo Dios se cierran solos.</li>
+    <li><b>Qué guardar:</b> teléfonos (gestoría, proveedores, técnicos), cuentas y forma de pago, números de cliente, pólizas y contratos, con una nota (horario, contacto, vencimiento).</li>
+    <li><b>Usar:</b> busca arriba; toca un teléfono para llamar; 📋 copia el dato; ✏️ edita o borra.</li>
+    <li><b>Seguridad:</b> se cifran (AES-256) con una llave que sale de la contraseña del Modo Dios. La nube y las copias solo guardan texto ilegible. Al cambiar la contraseña se vuelven a cifrar solos con la nueva.</li>
+    <li><b>Cuidado:</b> si se olvida la contraseña del Modo Dios, estos datos no se pueden recuperar. No guardes contraseñas ni números completos de tarjeta.</li></ul>`):''}
+  ${diosOn()?sec('seguridad','🔒 Seguridad: aparato perdido o robado (solo se ve en Modo Dios)',`<ul>
+    <li><b>Dónde:</b> Modo Dios → Ajustes → «Seguridad y dispositivos». Ahí salen todos los aparatos que han abierto la app con la nube, con su último contacto.</li>
+    <li><b>Proteger un aparato:</b> en ese aparato, pon un PIN (mínimo 6, mejor con letras) y, si quieres, un <b>PIN de pánico</b>. Sus datos se guardan cifrados. Con internet se abre solo; sin internet pide el PIN. <b>5 PIN erróneos</b> o el PIN de pánico borran el aparato.</li>
+    <li><b>Si te roban o pierdes un aparato:</b> desde otro móvil, Modo Dios → Ajustes → «🧨 Borrar a distancia» en ese aparato y confirma con la contraseña del Modo Dios.
+      <ul><li>Al momento: la nube olvida su llave. Si estaba protegido, sin el PIN sus datos quedan ilegibles aunque nunca se conecte.</li>
+      <li>Te ofrece cerrar la sesión de la nube en <b>todos los demás aparatos</b>: el robado ya no puede descargar nada. Los tuyos vuelven a entrar en Ajustes → Nube.</li>
+      <li>En cuanto el robado abra la app con internet (o en el minuto siguiente si ya la tiene abierta), se borran la app y sus datos y la lista lo marca «✔ borrado».</li></ul></li>
+    <li><b>Qué borra:</b> los datos de la app, su caché, la sesión de la nube y, si el navegador conserva el permiso, las copias automáticas de la carpeta. <b>No puede borrar</b> los PDF o copias que se descargaron a mano en «Descargas», ni el historial del navegador: para eso usa el borrado del propio aparato.</li>
+    <li><b>Borrado del aparato entero (recomendado además):</b> Windows con BitLocker y «Buscar mi dispositivo»; Android «Encontrar mi dispositivo» → Borrar; iPhone «Buscar» → Borrar.</li>
+    <li>Los datos <b>no se pierden</b>: están en la nube. En un aparato nuevo, conecta la nube y se descargan.</li>
+    <li><b>Contraseña del Modo Dios:</b> no está escrita en el código de la app. Se guarda solo una huella (PBKDF2 con 310.000 vueltas y sal aleatoria) que no se puede volver atrás. Tras 5 intentos fallidos hay que esperar 5 minutos. Usa al menos 8 caracteres con letras y números.</li>
+    <li>Importante: el Modo Dios protege la app de un uso descuidado. La protección real de los datos es la contraseña de la nube, el PIN con cifrado y el bloqueo del propio aparato.</li></ul>`):''}
   ${sec('diosmodo','Modo Dios',`<ul>
     <li>El mando plateado de la cabecera. Pide la contraseña (se pone en Ajustes → Modo Dios) y dura 15 minutos; la cabecera se pone roja. Se apaga tocándolo otra vez.</li>
     <li>Permite: facturar antes de la fecha de inicio de la facturación, y hacer factura simplificada a un cliente empresa o profesional sin todos sus datos (hasta 400 €). Siempre avisa de lo que falta y lo anota en el historial con quién lo hizo.</li>
@@ -1305,12 +1385,12 @@ function vCfg(){
     ${!WAT?`<div class="grid">${S('wa_pref','Al enviar por WhatsApp desde este aparato',WAPREF,[['preguntar','Preguntar cada vez'],['movil','Mandarlo siempre al móvil del taller'],['aqui','Enviarlo desde este aparato']])}${S('fir_pref','Firmas del cliente pedidas desde este aparato',FIRPREF,[['preguntar','Preguntar cada vez'],['movil','Siempre en el móvil del taller'],['aqui','Siempre aquí']])}</div>`:'<p class="note">En este móvil se abre solo el panel de firma cuando el ordenador pide una firma. Déjalo con la app abierta en el mostrador.</p>'}
     <div class="bar" style="margin-top:8px"><button class="btn" data-act="waSave">Guardar</button></div></div>`;
   const diosCard=`<div class="card"><h3>Modo Dios y plantillas<button class="hl" data-help="diosmodo" aria-label="Ayuda">?</button></h3>
-    <p class="note">Contraseña del Modo Dios (mando plateado de la cabecera): ${c.diosHash?'<b>puesta</b>':'<b>sin poner</b>'}. Vale para todos los aparatos.</p>
+    <p class="note">Contraseña del Modo Dios (mando plateado de la cabecera): ${diosPuesta()?'<b>puesta</b>':'<b>sin poner</b>'}. Vale para todos los aparatos.</p>
     <div class="grid"><label>Nueva contraseña<input id="d_pw1" type="password" autocomplete="new-password"></label><label>Repetir<input id="d_pw2" type="password" autocomplete="new-password"></label></div>
     <div class="bar" style="margin-top:8px"><button class="btn" data-act="diosPw">Guardar contraseña</button></div>
     <p class="note" style="margin-top:12px">Plantillas de presupuesto (se crean desde un presupuesto con «💾 Guardar como plantilla»):</p>
     ${plantillas().length?`<ul style="margin:4px 0;padding-left:18px">${plantillas().map((x,i)=>`<li>${esc(x.n)} · ${x.lineas.length} línea${x.lineas.length>1?'s':''} <button class="btn" data-pltdel="${i}" style="padding:2px 8px">✕</button></li>`).join('')}</ul>`:'<p class="note">Aún no hay plantillas.</p>'}</div>`;
-  return `<h2>Ajustes</h2>${pers}${nube}${waCard}${diosCard}
+  return `<h2>Ajustes</h2>${pers}${nube}${waCard}${diosCard}${typeof vSegCard==='function'?vSegCard():''}${typeof vVfCard==='function'?vVfCard():''}
   <div class="card"><h3>Archivo de datos<button class="hl" data-help="copias" aria-label="Ayuda">?</button></h3>
     <p class="note">Los datos se guardan en este navegador. Para no perderlos, vincula un archivo en tu disco: en Windows con Edge o Chrome se guarda solo tras cada cambio. Haz también una copia de vez en cuando en un pendrive o en la nube.</p>
     <div class="bar">${'showSaveFilePicker' in window?`<button class="btn p" data-act="fNew">Crear archivo de datos…</button><button class="btn" data-act="fOpen">Abrir archivo existente…</button><button class="btn" data-act="fSave">Guardar en archivo ahora</button>`:'<span class="note">Este navegador no permite vincular archivos: usa la copia.</span>'}
@@ -1334,7 +1414,7 @@ function vCfg(){
     <label class="w2">Respuestas propias (una por línea: Pregunta | Respuesta). Puedes usar {nombre}, {codigo} y {aparato}.<textarea id="r_pro" style="min-height:90px" placeholder="¿Recogéis a domicilio? | De momento no hacemos recogida a domicilio, lo sentimos.">${esc(c.respuestas||'')}</textarea></label></div>
     <p class="note">La dirección y el enlace de Google Maps salen de los datos de la empresa.</p></div>
   <div class="card"><h3>General</h3><div class="grid">
-    ${F('g_iva','IVA (%)',c.iva,'inputmode="decimal"')}${F('g_alm','Almacenaje €/día',c.alm,'inputmode="decimal"')}${F('g_almG','Almacenaje aparato grande €/día',c.almGrande,'inputmode="decimal"')}${F('g_val','Validez del presupuesto (días)',c.validez,'inputmode="numeric"')}${C('g_condT','Resguardo: imprimir las condiciones también detrás del ejemplar del taller (si no, solo detrás del ejemplar del cliente, para ahorrar tinta)',c.condTaller===true)}${F('g_facIni','Facturación con la app desde',c.facInicio||'2027-01-01','type="date"')}${F('g_gxM','Ampliación de garantía: meses',c.garExt?.meses||3,'inputmode="numeric"')}${F('g_gxP','Ampliación de garantía: precio (€ IVA incl.)',c.garExt?.precio??60.5,'inputmode="decimal"')}</div></div>
+    ${F('g_iva','IVA (%)',c.iva,'inputmode="decimal"')}${F('g_alm','Almacenaje €/día',c.alm,'inputmode="decimal"')}${F('g_almG','Almacenaje aparato grande €/día',c.almGrande,'inputmode="decimal"')}${F('g_trIda','🚚 Transporte recogida (ida), € IVA incl.',c.transp?.ida??'','inputmode="decimal"')}${F('g_trVuelta','🚚 Transporte entrega (vuelta), € IVA incl.',c.transp?.vuelta??'','inputmode="decimal"')}${F('g_val','Validez del presupuesto (días)',c.validez,'inputmode="numeric"')}${C('g_condT','Resguardo: imprimir las condiciones también detrás del ejemplar del taller (si no, solo detrás del ejemplar del cliente, para ahorrar tinta)',c.condTaller===true)}${F('g_facIni','Facturación con la app desde',c.facInicio||'2027-01-01','type="date"')}${F('g_gxM','Ampliación de garantía: meses',c.garExt?.meses||3,'inputmode="numeric"')}${F('g_gxP','Ampliación de garantía: precio (€ IVA incl.)',c.garExt?.precio??60.5,'inputmode="decimal"')}</div></div>
   <div class="card"><h3>Etiquetas<button class="hl" data-help="etiquetas" aria-label="Ayuda">?</button></h3><div class="grid">
     ${F('t_w','Largo de la etiqueta (mm)',c.etq?.w??54,'inputmode="decimal"')}${F('t_h','Alto de la etiqueta (mm)',c.etq?.h??17,'inputmode="decimal"')}${C('t_bc','Código de barras en la primera etiqueta (número sin el año)',c.etqBC!==false)}${C('t_qr','Imprimir QR en las demás etiquetas (al escanearlo con el móvil se abre la ficha)',c.etqQR!==false)}
     ${S('t_imp','Impresora de etiquetas',c.impEtq||'niimbot',[['niimbot','NIIMBOT D110_M (Bluetooth)'],['sistema','Otra impresora (ventana de impresión)']])}${S('t_dens','Intensidad NIIMBOT (1 claro – 5 oscuro)',String(c.niimDens||3),[['1','1'],['2','2'],['3','3 (normal)'],['4','4'],['5','5']])}</div>
@@ -1373,7 +1453,8 @@ async function guardarEntrada(){
   if(!edit||!it.linea)it.linea=lineaDe(V('a_tipo'));
   it.ap={tipo:V('a_tipo'),marca:V('a_marca'),modelo:V('a_modelo'),nserie:V('a_nserie'),acc:V('a_acc'),etiq:V('a_etiq'),manip:V('a_manip'),estado:V('a_estado'),averia:V('a_averia')};
   it.op={presu:V('o_presu'),renuncia:V('o_renuncia'),usadas:V('o_usadas'),pruebas:V('o_pruebas'),digital:V('o_digital'),piezas:V('o_piezas')?'si':'no',grande:V('o_grande'),
-    avisos:[...document.querySelectorAll('input[name=av]:checked')].map(x=>x.value),rev:V('o_rev'),revPago:V('o_revPago'),fPrevPresu:V('fPrevPresu')};
+    avisos:[...document.querySelectorAll('input[name=av]:checked')].map(x=>x.value),rev:V('o_rev'),revPago:V('o_revPago'),fPrevPresu:V('fPrevPresu'),
+    trIda:V('o_trIda'),trIdaImp:V('o_trIdaImp').trim(),trVuelta:V('o_trVuelta'),trVueltaImp:V('o_trVueltaImp').trim()};
   it.recibe=V('recibe');
   if(!edit&&it.garantia){const o=DB.items.find(i=>i.id===it.garantia.de);if(o)log(o,'Vuelve en garantía: entrada '+it.code)}
   garDraft=null;
@@ -1478,6 +1559,8 @@ const COND=`<h3>CONDICIONES GENERALES DEL SERVICIO DE ASISTENCIA TÉCNICA <small
 <p><b>8. Garantía: 3 meses</b> desde la recogida del aparato reparado, sobre la reparación efectuada: piezas sustituidas y trabajos realizados, incluidos los gastos que genere. Si se reproduce la avería reparada o surge un defecto causado por la reparación, se repara sin coste. No cubre otras averías distintas, el uso inadecuado, golpes, líquidos, cal, fuerza mayor ni el aparato manipulado o reparado por terceros. Para hacerla valer, presente la factura, que indica la fecha de recogida. En garantía no se cobra revisión; si la avería no está cubierta, se le informará por escrito del motivo antes de darle presupuesto.</p>
 <p><b>9. Reclamaciones.</b> Hay hojas de reclamaciones a su disposición. También puede acudir a los servicios de consumo de la Generalitat o de su ayuntamiento, o a una asociación de consumidores.</p>
 <p><b>10. Protección de datos.</b> Responsable: ELDOMTECS, S.L. Finalidad: gestionar la reparación, los avisos, la facturación y la garantía. Base: ejecución del contrato y obligaciones legales. No se ceden datos salvo obligación legal. Si marca «Documentos en PDF», le enviaremos resguardo, presupuesto y factura por WhatsApp o email. Puede ejercer sus derechos de acceso, rectificación, supresión y demás en eldomtecs@gmail.com, y reclamar ante la AEPD. Información completa a su disposición en el taller.</p>`;
+const MM_HTML='<div class="mm" style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;white-space:nowrap"><div style="font:900 17pt Arial,Helvetica,sans-serif;letter-spacing:1.2pt;line-height:1">MASMASTERS</div><div style="font:600 8.5pt Arial,Helvetica,sans-serif;letter-spacing:3pt;margin-top:1mm">SERVICIO TÉCNICO</div></div>';
+const MM_HTML_S='<div class="mm" style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;white-space:nowrap"><div style="font:900 14pt Arial,Helvetica,sans-serif;letter-spacing:.8pt;line-height:1">MASMASTERS</div><div style="font:600 7pt Arial,Helvetica,sans-serif;letter-spacing:2.2pt;margin-top:1mm">SERVICIO TÉCNICO</div></div>';
 const empresaHTML=()=>{const e=DB.cfg.empresa;return `<b>${esc(e.nombre)}</b>CIF ${esc(e.cif)} · Servicio de asistencia técnica<br>${esc(e.dir)} · ${esc(e.cp)}<br>Tel. ${esc([e.tel,e.tel2].filter(Boolean).join(' · '))} · ${esc(e.email)}`};
 const LOGO=`<svg class="logo" width="50" height="50" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#111" stroke-width="6"/><polyline points="12,52 32,52 40,30 50,74 60,40 66,52 88,52" fill="none" stroke="#111" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 const fv=(lab,v,cls='')=>`<div class="f ${cls}">${lab}<span class="v">${esc(v)}</span></div>`;
@@ -1485,7 +1568,7 @@ const bx=on=>`<i class="bx${on?' on':''}"></i>`;
 function resgHalf(it,copia,empresa){
   const o=it.op,c=it.cli,a=it.ap;
   return `<div class="half">${empresa?'':'<span class="cut">✂ cortar por aquí</span>'}
-  <div class="hd">${LOGO}<div class="co">${empresaHTML()}</div>
+  <div class="hd">${LOGO}<div class="co" style="flex:none">${empresaHTML()}</div>${MM_HTML}
     <div class="tt"><h1>RESGUARDO DE DEPÓSITO${it.garantia?' · GARANTÍA':''}</h1><div class="cp">${copia}</div>
     ${it.garantia?`<div style="font-size:7.5pt;margin-top:1mm">Garantía de <b>${esc(it.garantia.code)}</b> · recogido ${fd(it.garantia.fRecogida)}${it.garantia.factura?' · fra. '+esc(it.garantia.factura):''}</div>`:`<div style="font-size:7.5pt;margin-top:1mm">Serie: ${it.serie==='TM'?'TM (Thermomix)':it.serie==='M'?'manual':'G (general)'}</div>`}
     <div class="num">Nº entrada <span class="nv">${esc(it.code)}</span></div><div class="num">Fecha recepción <i class="dv">${fd(it.fRec)}</i></div>${bcDocHTML(it.code,38,5.5)}</div></div>
@@ -1510,6 +1593,7 @@ function resgHalf(it,copia,empresa){
       if(av.length)L.push('Avisos por '+av.join(', '));
       if(num(o.rev))L.push('Revisión '+eur(num(o.rev))+(o.revPago?' pagada: '+({efectivo:'efectivo',tarjeta:'tarjeta',transferencia:'transferencia'}[o.revPago]||esc(o.revPago)):' (pendiente de pago)'));
       if(o.grande)L.push('Gran aparato');
+      if(typeof transpL==='function'){const T=transpL(it);if(T.length)L.push(T.map(x=>(x.k==='ida'?'Recogida':'Entrega')+' a domicilio '+eur(x.imp)).join(' · ')+' (IVA incl.)')}
       if(a.manip==='si')L.push('<b>Abierto o manipulado antes</b>');
       return L.map(t=>`<span>${bx(true)}${t}</span>`).join('');})()}</div></div>
   <div class="ft">${empresa?`<div class="ctl"><b>CONTROL INTERNO</b><br>Presupuesto <i class="ln"></i> € · comunicado el <i class="ln"></i><br>Aceptado <i class="bx"></i>sí <i class="bx"></i>no · el <i class="ln"></i> por <i class="ln"></i><br>Aviso “listo” <i class="ln"></i> · Entregado <i class="ln"></i><br>Factura nº <i class="ln" style="width:22mm"></i></div>`
@@ -1534,7 +1618,7 @@ function presuDoc(it){
   const k=calc(it,b===true),Cn=calc(it,true),oferta=b===null&&bonPctOf(it)>0,bonTxt=it.cli.habitual?'cliente habitual':'aceptado dentro de plazo';
   const rows=(p.lineas||[]).map(l=>`<tr><td>${TIPO[l.t]}</td><td>${esc(l.desc)}</td><td class="n">${esc(String(l.cant).replace('.',','))}${l.t==='mo'?' h':''}</td><td class="n">${eur(num(l.precio))}</td><td class="n">${eur(num(l.cant)*num(l.precio))}</td></tr>`).join('');
   return{css:PRESU_CSS,pages:[`<div class="page">
-  <div class="hd">${LOGO}<div class="co">${empresaHTML()}</div><div class="tt"><h1>PRESUPUESTO</h1><div>Nº <b>${esc(it.code)}</b></div><div>Fecha: ${fd(p.fecha||today())}</div>${bcDocHTML(it.code)}</div></div>
+  <div class="hd">${LOGO}<div class="co" style="flex:none">${empresaHTML()}</div>${typeof MM_HTML==='string'?MM_HTML:''}<div class="tt"><h1>PRESUPUESTO</h1><div>Nº <b>${esc(it.code)}</b></div><div>Fecha: ${fd(p.fecha||today())}</div>${bcDocHTML(it.code)}</div></div>
   <div class="two"><div class="box"><h2>Cliente</h2><b>${esc(it.cli.nombre)}</b><br>${esc(it.cli.dom)}${it.cli.cp?', '+esc(it.cli.cp):''}<br>${esc(it.cli.tel)}${it.cli.email?' · '+esc(it.cli.email):''}</div>
   <div class="box"><h2>Aparato</h2><b>${esc([it.ap.tipo,it.ap.marca].filter(Boolean).join(' '))}</b><br>Modelo: ${esc(it.ap.modelo)||'—'} · Nº serie: ${esc(it.ap.nserie)||'—'}<br>Recibido el ${fd(it.fRec)}</div></div>
   ${it.garantia&&garCubre(it)==='no'?`<div class="sec"><h2>Garantía de la reparación ${esc(it.garantia.code)}: no cubierta</h2>${esc(it.garantia.motivo||'—')}</div>`:''}
@@ -1544,7 +1628,8 @@ function presuDoc(it){
   <table><tr><th>Concepto</th><th>Descripción</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Importe</th></tr>${rows}</table>
   <table class="totp"><tr><td>Base</td><td class="n">${eur(k.base)}</td></tr>${k.bon?`<tr><td>Bonificación ${k.bonPct} % en mano de obra (${esc(bonTxt)})</td><td class="n">−${eur(k.bon)}</td></tr>`:''}
   <tr><td>IVA ${k.ivaPct} %</td><td class="n">${eur(k.iva)}</td></tr><tr class="b"><td>TOTAL IVA incluido</td><td class="n">${eur(k.total)}</td></tr>
-  ${k.cuenta?`<tr><td>Revisión ya abonada</td><td class="n">−${eur(k.cuenta)}</td></tr><tr><td><b>Pendiente de pago</b></td><td class="n"><b>${eur(k.pend)}</b></td></tr>`:''}
+  ${transpTot(it)&&garCubre(it)!=='si'?transpL(it).map(x=>`<tr><td>${x.t} (IVA incl.)</td><td class="n">${eur(x.imp)}</td></tr>`).join('')+`<tr class="b"><td>TOTAL con transporte</td><td class="n">${eur(r2(k.total+transpTot(it)))}</td></tr>`:''}
+  ${k.cuenta?`<tr><td>Revisión ya abonada</td><td class="n">−${eur(k.cuenta)}</td></tr><tr><td><b>Pendiente de pago</b></td><td class="n"><b>${eur(r2(k.pend+(garCubre(it)!=='si'?transpTot(it):0)))}</b></td></tr>`:''}
   ${oferta?`<tr class="b"><td>Si acepta hasta el ${fd(bonLimite(it))}: bonificación ${Cn.bonPct} % en mano de obra (−${eur(Cn.bon)} + IVA)</td><td class="n">${eur(Cn.total)}</td></tr>${Cn.cuenta?`<tr><td>Pendiente de pago con bonificación</td><td class="n">${eur(Cn.pend)}</td></tr>`:''}`:''}</table></div>
   <div class="cond"><b>Fecha prevista de entrega del aparato reparado:</b> ${fd(p.fEnt)||'a confirmar'}.<br>
   <b>Validez del presupuesto:</b> ${DB.cfg.validez} días, hasta el ${fd(val)}.<br>
@@ -1999,8 +2084,10 @@ document.addEventListener('click',async e=>{
     case'pltSave':{leerPresu(it);const L=(it.presu.lineas||[]).filter(l=>num(l.cant));if(!L.length){toast('El presupuesto no tiene líneas');break}
       const d=$('#dlg');const n=await new Promise(ok=>{d.innerHTML=`<p style="margin-top:0"><b>Guardar como plantilla</b></p><label>Nombre<input id="pltn" placeholder="Ej.: TM31 · resistencia" value="${esc([it.ap.modelo||it.ap.tipo,(L.find(l=>l.t==='rep')||{}).desc].filter(Boolean).join(' · '))}"></label><div class="bar" style="justify-content:flex-end;margin-top:8px"><button class="btn" value="">Cancelar</button><button class="btn p" value="ok">Guardar</button></div>`;d.onclick=e=>{const b=e.target.closest('button');if(!b)return;const v=b.value?($('#pltn').value||'').trim():'';d.close();ok(v)};d.showModal()});
       if(!n)break;(DB.cfg.plantillas=DB.cfg.plantillas||[]).push({n,lineas:L.map(l=>({t:l.t,desc:l.desc||'',cant:l.cant,precio:l.precio}))});if(SB)st().cfgDirty=true;await save();render();toast('Plantilla «'+n+'» guardada');break}
-    case'diosPw':{const a1=V('d_pw1'),a2=V('d_pw2');if(a1.length<4){toast('Mínimo 4 caracteres');break}if(a1!==a2){toast('Las contraseñas no coinciden');break}
-      DB.cfg.diosHash=await sha(a1);if(SB)st().cfgDirty=true;await save();render();toast('Contraseña del Modo Dios guardada');break}
+    case'diosPw':{const a1=V('d_pw1'),a2=V('d_pw2');if(a1.length<8){toast('Mínimo 8 caracteres (mejor con letras y números)');break}if(a1!==a2){toast('Las contraseñas no coinciden');break}
+      if(diosPuesta()&&!diosOn()){toast('Para cambiarla, activa antes el Modo Dios');break}
+      if(typeof datosRecifrar==='function'&&!(await datosRecifrar(a1)))break;
+      DB.cfg.dios2=await diosNuevo(a1);DB.cfg.diosHash='migrado';if(SB)st().cfgDirty=true;await save();render();toast('Contraseña del Modo Dios guardada');break}
     case'entregarFac':{
       if(!(await confirmar('¿Entregar hoy el aparato '+it.code+' a '+(it.cli.nombre||'el cliente')+'?')))break;
       it.fEntrega=today();log(it,'Entregado al cliente: '+fd(it.fEntrega));await save();render();
@@ -2039,15 +2126,15 @@ document.addEventListener('click',async e=>{
       const c=DB.cfg;if($('#g_festivos')){c.festivos=V('g_festivos');for(const k in festCache)delete festCache[k]}c.empresa={nombre:V('e_nombre'),cif:V('e_cif'),dir:V('e_dir'),cp:V('e_cp'),tel:V('e_tel'),tel2:V('e_tel2'),email:V('e_email')};
       for(const k of['TM','G']){const s=c.ser[k];s.nombre=V('s_'+k+'_nombre');s.tarifa=num(V('s_'+k+'_tarifa'));s.bonif=0;s.min=num(V('s_'+k+'_min'))||s.min||15;s.rev=num(V('s_'+k+'_rev'));DB.cont[k].n=Math.max(0,parseInt(V('s_'+k+'_n'))||0)}
       document.querySelectorAll('[data-pn]').forEach(e=>{const p=persona(e.dataset.pn);if(p)p.nombre=e.value.trim()});
-      c.etq={w:num(V('t_w'))||40,h:num(V('t_h'))||12};if($('#t_imp'))c.impEtq=V('t_imp');if($('#t_dens'))c.niimDens=+V('t_dens')||3;if($('#t_qr'))c.etqQR=V('t_qr');if($('#t_bc'))c.etqBC=V('t_bc');c.iva=num(V('g_iva'));c.alm=num(V('g_alm'));c.almGrande=num(V('g_almG'));c.validez=parseInt(V('g_val'))||30;if($('#g_condT'))c.condTaller=V('g_condT');if($('#r_hor')){c.horario=V('r_hor').trim();c.aparcar=V('r_apa').trim();c.respuestas=V('r_pro')}if($('#g_facIni'))c.facInicio=V('g_facIni')||'2027-01-01';if($('#g_gxM'))c.garExt={meses:parseInt(V('g_gxM'))||3,precio:num(V('g_gxP'))||60.5};
+      c.etq={w:num(V('t_w'))||40,h:num(V('t_h'))||12};if($('#t_imp'))c.impEtq=V('t_imp');if($('#t_dens'))c.niimDens=+V('t_dens')||3;if($('#t_qr'))c.etqQR=V('t_qr');if($('#t_bc'))c.etqBC=V('t_bc');c.iva=num(V('g_iva'));c.alm=num(V('g_alm'));c.almGrande=num(V('g_almG'));if($('#g_trIda'))c.transp={ida:V('g_trIda').trim(),vuelta:V('g_trVuelta').trim()};c.validez=parseInt(V('g_val'))||30;if($('#g_condT'))c.condTaller=V('g_condT');if($('#r_hor')){c.horario=V('r_hor').trim();c.aparcar=V('r_apa').trim();c.respuestas=V('r_pro')}if($('#g_facIni'))c.facInicio=V('g_facIni')||'2027-01-01';if($('#g_gxM'))c.garExt={meses:parseInt(V('g_gxM'))||3,precio:num(V('g_gxP'))||60.5};
       if(SB){st().cfgDirty=true;if(cloudOn()){const y=new Date().getFullYear();for(const k of['TM','G'])if(DB.cont[k].year===y)await SB.from('sat_counters').upsert({serie:k,year:y,n:DB.cont[k].n})}}
       await save();render();toast('Ajustes guardados');break}
     case'copiaYa':await hacerCopia(true);break;
     case'copiaDir':try{const h=await showDirectoryPicker({id:'sat-copias',mode:'readwrite'});copiaDir=h;try{await idbSet('copiaDir',h)}catch(e){console.log(e)}render();await hacerCopia(true)}catch(x){if(x&&x.name!=='AbortError')toast('No se pudo usar esa carpeta')}break;
-    case'exp':{DB.cfg.ultimaCopia=today();await idbSet('db',DB);fsStatus();const b=new Blob([JSON.stringify(DB)],{type:'application/json'});const l=document.createElement('a');l.href=URL.createObjectURL(b);l.download='eldomtecs-sat-copia-'+today()+'.json';document.body.appendChild(l);l.click();l.remove();toast('Copia descargada');break}
+    case'exp':{DB.cfg.ultimaCopia=today();await guardarDB();fsStatus();const b=new Blob([JSON.stringify(DB)],{type:'application/json'});const l=document.createElement('a');l.href=URL.createObjectURL(b);l.download='eldomtecs-sat-copia-'+today()+'.json';document.body.appendChild(l);l.click();l.remove();toast('Copia descargada');break}
     case'fNew':try{fileH=await showSaveFilePicker({suggestedName:'eldomtecs-sat-datos.json',types:[{description:'Datos SAT',accept:{'application/json':['.json']}}]});await idbSet('fileH',fileH);await writeFile(true);toast('Archivo de datos creado')}catch(x){}break;
     case'fOpen':try{const[h]=await showOpenFilePicker({types:[{description:'Datos SAT',accept:{'application/json':['.json']}}]});const d=JSON.parse(await(await h.getFile()).text());if(!d.items||!d.cfg)throw 0;
-      if(!(await confirmar('¿Cargar «'+h.name+'» ('+d.items.length+' entradas) y guardar ahí a partir de ahora?')))break;DB=d;fileH=h;await idbSet('fileH',h);await idbSet('db',DB);await writeFile(true);go('list');toast('Archivo cargado')}catch(x){if(x&&x.name!=='AbortError')toast('No se pudo abrir el archivo')}break;
+      if(!(await confirmar('¿Cargar «'+h.name+'» ('+d.items.length+' entradas) y guardar ahí a partir de ahora?')))break;DB=d;fileH=h;await idbSet('fileH',h);await guardarDB();await writeFile(true);go('list');toast('Archivo cargado')}catch(x){if(x&&x.name!=='AbortError')toast('No se pudo abrir el archivo')}break;
     case'pAdd':{document.querySelectorAll('[data-pn]').forEach(e=>{const p=persona(e.dataset.pn);if(p)p.nombre=e.value.trim()});
       (DB.cfg.personal=personal()).push({id:uid(),nombre:'',firma:null});if(SB)st().cfgDirty=true;await save();render();
       const ins=document.querySelectorAll('[data-pn]');if(ins.length)ins[ins.length-1].focus();break}
@@ -2065,7 +2152,7 @@ document.addEventListener('click',async e=>{
 $('#fs').addEventListener('click',()=>{if(dirty&&fileH)writeFile(true)});
 
 const ponerT=()=>{window.__t={reg:()=>regDoc(),etq:(id,n)=>etqDoc(DB.items.find(i=>i.id===id),n),resgDoc:id=>resgDoc(DB.items.find(i=>i.id===id)),resgCli:id=>resgDocCliente(DB.items.find(i=>i.id===id)),presuDoc:id=>presuDoc(DB.items.find(i=>i.id===id)),cur:()=>cur,db:()=>DB,render:()=>render(),bcSVG,placaSugerir,view:()=>view,garDraft:()=>garDraft,save:()=>save(),today,addD};};
-const arrancar=()=>{ponerT();return load().then(()=>{render();abrirPorHash()||setTimeout(abrirPorHash,3000);setTimeout(copiaAuto,1500);diosPintar()})};
+const arrancar=()=>{ponerT();return load().then(()=>{render();abrirPorHash()||setTimeout(abrirPorHash,3000);setTimeout(copiaAuto,1500);diosPintar()}).catch(e=>{if(!/borrado|sin llave/.test(e?.message||''))throw e})};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',arrancar);else arrancar();
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(e=>console.log(e));

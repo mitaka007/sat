@@ -20,6 +20,7 @@ function facLineas(it,conAlm){
   if(it.garExt&&(ac==='si'||sinPresu)&&L.length){const b=r2(num(it.garExt.precio)/iva);L.push({desc:'Ampliación de garantía comercial: +'+it.garExt.meses+' meses (total '+(GAR_MESES+num(it.garExt.meses))+' meses desde la recogida)',cant:1,ud:'',precio:b,imp:b})}
   const a=almacenaje(it);
   if(conAlm&&a.importe>0){const b=r2(a.importe/iva);L.push({desc:'Almacenaje: '+a.dias+' días × '+eur(a.rate)+' (IVA incl.)',cant:1,ud:'',precio:b,imp:b})}
+  for(const x of transpL(it)){const b=r2(x.imp/iva);L.push({desc:x.t,cant:1,ud:'',precio:b,imp:b})}
   return L;
 }
 function facCalc(L,cuenta){const base=r2(L.reduce((t,l)=>t+l.imp,0)),iva=r2(base*DB.cfg.iva/100),total=r2(base+iva);return{base,iva,ivaPct:DB.cfg.iva,total,cuenta:r2(cuenta||0),pagar:r2(total-(cuenta||0))}}
@@ -45,7 +46,7 @@ function facDoc(f,borrador){
   const cli=f.tipo==='simplificada'?`<b>${esc(c.nombre)||'—'}</b>${c.nif?'<br>'+docLbl(c.nif,c.dtipo)+': '+esc(c.nif):''}`:`<b>${esc(c.nombre)}</b><br>${docLbl(c.nif,c.dtipo)}: ${esc(c.nif)}<br>${esc(c.dom)}${c.cp?', '+esc(c.cp):''}`;
   return{css:PRESU_CSS+`.doc .wm{position:absolute;top:110mm;left:0;right:0;text-align:center;font-size:48pt;color:rgba(180,35,24,.18);transform:rotate(-24deg);font-weight:700;letter-spacing:2mm}.doc .page{position:relative}.doc .pie{margin-top:6mm;font-size:8.5pt;color:#444}`,title:(borrador?'Borrador ':'Factura ')+(f.num||''),
   pages:[`<div class="page">${borrador?'<div class="wm">BORRADOR · SIN VALIDEZ</div>':''}
-  <div class="hd">${LOGO}<div class="co"><b>${esc(e.nombre)}</b>NIF ${esc(e.cif)}<br>${esc(e.dir)} · ${esc(e.cp)}</div><div class="tt"><h1>${FAC_TIT[f.tipo]}</h1><div>Nº <b>${esc(f.num||'(sin número)')}</b></div><div>Fecha de expedición: ${fd(f.fecha)}</div>${f.fOper&&f.fOper!==f.fecha?`<div>Fecha de la operación: ${fd(f.fOper)}</div>`:''}${f.entrada?bcDocHTML(f.entrada):''}</div></div>
+  <div class="hd">${LOGO}<div class="co" style="flex:none"><b>${esc(e.nombre)}</b>NIF ${esc(e.cif)}<br>${esc(e.dir)} · ${esc(e.cp)}</div>${typeof MM_HTML_S==='string'?MM_HTML_S:''}<div class="tt"><h1>${FAC_TIT[f.tipo]}</h1><div>Nº <b>${esc(f.num||'(sin número)')}</b></div><div>Fecha de expedición: ${fd(f.fecha)}</div>${f.fOper&&f.fOper!==f.fecha?`<div>Fecha de la operación: ${fd(f.fOper)}</div>`:''}${f.entrada?bcDocHTML(f.entrada):''}</div></div>
   <div class="two"><div class="box"><h2>Cliente</h2>${cli}</div><div class="box"><h2>Referencia</h2>Entrada nº <b>${esc(f.entrada)}</b><br>${esc(f.aparato)}</div></div>
   ${neg?`<div class="sec"><h2>Rectifica la factura nº ${esc(f.rect.num)} de ${fd(f.rect.fecha)}</h2>Motivo: ${esc(f.rect.motivo)}. Rectificación por diferencias (importes en negativo).</div>`:''}
   <div class="sec"><table><tr><th>Concepto</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Importe</th></tr>${rows}</table>
@@ -53,6 +54,7 @@ function facDoc(f,borrador){
   <tr class="b"><td>TOTAL${f.tipo==='simplificada'?' (IVA incluido)':''}</td><td class="n">${eur(f.total)}</td></tr>
   ${f.cuenta?`<tr><td>${esc(f.cuentaTxt)}</td><td class="n">−${eur(f.cuenta)}</td></tr><tr class="b"><td>Importe pagado al recoger</td><td class="n">${eur(f.pagar)}</td></tr>`:''}</table></div>
   ${f.pago?`<p>Forma de pago: <b>${esc(f.pago)}</b></p>`:''}
+  ${typeof vfBloqueFactura==='function'?vfBloqueFactura(f):''}
   <div class="pie">${neg?'':f.garExt?`<b>Garantía: ${GAR_MESES} meses legales + ${f.garExt.meses} meses de ampliación comercial contratada, en total hasta el ${fd(addM(f.fOper||f.fecha,GAR_MESES+num(f.garExt.meses)))}</b>, desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado. Garante: ${esc(e.nombre)}, ${esc(e.dir)}, ${esc(e.cp)}. Para usarla, presente esta factura en nuestro taller. La ampliación es una garantía comercial adicional y no afecta a sus derechos legales de garantía, que son independientes y gratuitos.<br>`:'Garantía de la reparación: 3 meses desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado.<br>'}${esc(e.nombre)} · NIF ${esc(e.cif)}. Los datos del cliente se tratan según la información de protección de datos del resguardo de depósito.</div>
   </div>`]};
 }
@@ -102,6 +104,7 @@ async function facEmitir(it){
   if(f.cliente.nif&&!(await nifConfirmar(f.cliente.nif,'el cliente',f.cliente.dtipo)))return;
   if(!(await confirmar(`¿Emitir ${t.tipo==='completa'?'factura completa':'factura simplificada'} de ${eur(f.total)} a ${it.cli.nombre}? Una vez emitida no se puede modificar ni borrar: solo rectificar.`)))return;
   try{f.num=await facNumero(f.serie)}catch(e){toast(e.message);return}
+  if(typeof vfAlEmitir==='function')await vfAlEmitir(f);
   f.emitida=new Date().toISOString();const pr=persona(YO);f.por=pr?pr.nombre:'';
   (it.facturas=it.facturas||[]).push(f);it.factura=f.num;
   log(it,'Factura '+f.num+' emitida: '+eur(f.total)+(f.pago?' · '+f.pago:'')+(dios.length?' · ⚡ MODO DIOS: '+dios.join('; ')+(quien()?' ('+quien()+')':''):''));
@@ -117,6 +120,7 @@ async function facRectificar(it,i){
   f.serie='FR';f.tipo='rectificativa';f.fecha=today();f.rect={num:o.num,fecha:o.fecha,motivo};
   f.lineas=o.lineas.map(l=>({...l,cant:-l.cant,imp:-l.imp}));Object.assign(f,{base:-o.base,iva:-o.iva,total:-o.total,cuenta:0,pagar:-o.total,cuentaTxt:''});
   try{f.num=await facNumero('FR')}catch(e){toast(e.message);return}
+  if(typeof vfAlEmitir==='function')await vfAlEmitir(f);
   f.emitida=new Date().toISOString();const pr=persona(YO);f.por=pr?pr.nombre:'';
   o.anulada=f.num;it.facturas.push(f);it.factura='';
   log(it,'Factura '+o.num+' rectificada por '+f.num+' · '+motivo);

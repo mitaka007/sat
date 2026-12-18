@@ -1,5 +1,5 @@
 /* ELDOMTECS SAT · módulo control (se carga después de core.js) */
-SAT_MODS.control={n:'Panel del local: cartel, persiana, ventilación, alarma',v:'1.0'};
+SAT_MODS.control={n:'Panel del local: cartel, persiana, ventilación, alarma',v:'1.1'};
 /* ================= CARTEL EXTERIOR (panel LED MASMASTERS) ================= */
 /* La app guarda el estado en la tabla «cartel» de Supabase; el ESP32 del cartel lo lee cada 2 min. */
 const CART_DIAS=[['lun','Lunes'],['mar','Martes'],['mie','Miércoles'],['jue','Jueves'],['vie','Viernes'],['sab','Sábado'],['dom','Domingo']];
@@ -18,13 +18,13 @@ let CART=null,cartAnim=0,cartPub=null,cartUltE=0;
 /* El panel usa la fuente básica del ESP32 (juego CP437): tiene á é í ó ú ü ñ Ñ É Ü ¡ ¿, pero no Á Í Ó Ú ni € */
 const cartAscii=s=>String(s||'').replace(/€/g,' EUR').replace(/[ÁÀÂ]/g,'A').replace(/[ÍÌÎ]/g,'I').replace(/[ÓÒÔ]/g,'O').replace(/[ÚÙÛ]/g,'U').replace(/[àâ]/g,'a').replace(/[èê]/g,'e').replace(/[ìî]/g,'i').replace(/[òô]/g,'o').replace(/[ùû]/g,'u').replace(/ç/g,'c').replace(/Ç/g,'C').replace(/[^\x20-\x7EáéíóúüñÑÉÜ¡¿ºª]/g,'').replace(/\s+/g,' ').trim();
 const cartHorOk=s=>!s||/^\s*\d{1,2}:\d{2}-\d{1,2}:\d{2}(\s*,\s*\d{1,2}:\d{2}-\d{1,2}:\d{2})*\s*$/.test(s);
-function cartBase(){const c=DB.cfg.cartel||{};return{modo:c.modo||'auto',titulo:c.titulo||'CERRADO',color:c.color||'rojo',texto:c.texto||'',hasta:c.hasta||'',pie:c.pie||'MASMASTERS',horario:Object.assign({},CART_HOR_DEF,c.horario||{})}}
+function cartBase(){const c=DB.cfg.cartel||{};return{modo:c.modo||'auto',titulo:c.titulo||'CERRADO',color:c.color||'rojo',texto:c.texto||'',hasta:c.hasta||'',pie:c.pie||'MASMASTERS',horario:Object.assign({},CART_HOR_DEF,c.horario||{}),img:c.img||'',imgSeg:c.imgSeg||5}}
 function cartFin(d){/* fecha+hora local «2027-01-07T09:00» */const p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`}
 function cartActivo(c){return c.modo==='mensaje'&&(!c.hasta||new Date(c.hasta)>new Date())}
 function cartAbierto(c,d=new Date()){const k=['dom','lun','mar','mie','jue','vie','sab'][d.getDay()],m=d.getHours()*60+d.getMinutes();
   return(c.horario[k]||'').split(',').some(t=>{const r=t.trim().match(/^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/);return r&&m>=r[1]*60+ +r[2]&&m<r[3]*60+ +r[4]})}
 function cartJSON(c){const o={modo:c.modo,titulo:cartAscii(c.titulo).toUpperCase().slice(0,13),color:c.color,texto:cartAscii(c.texto).slice(0,200),hasta:c.modo==='mensaje'?c.hasta:'',pie:cartAscii(c.pie).slice(0,13)||'MASMASTERS',horario:{}};
-  CART_DIAS.forEach(([k])=>o.horario[k]=(c.horario[k]||'').replace(/\s/g,''));return o}
+  CART_DIAS.forEach(([k])=>o.horario[k]=(c.horario[k]||'').replace(/\s/g,''));if(c.img){o.img=c.img;o.imgSeg=+c.imgSeg||5}return o}
 function vCartel(){
   if(!CART)CART=cartBase();const c=CART;
   const nube=cloudOn();
@@ -50,6 +50,14 @@ function vCartel(){
       <label>Vuelve al horario a los…<span style="display:flex;gap:6px;flex-wrap:wrap">${[15,30,60].map(m=>`<button class="btn" data-cact="min" data-m="${m}">${m} min</button>`).join('')}<button class="btn" data-cact="manana">Mañana 9:30</button></span></label>
     </div>`:''}
   </div>
+  <div class="card"><h3 style="margin-top:0">Imagen (opcional)</h3>
+    <p class="note" style="margin-top:0">Logo, pictograma o foto. Se reduce a 80 × 40 puntos y alterna con el texto. Mejor imágenes sencillas, con mucho contraste y fondo negro.</p>
+    <div class="bar" style="flex-wrap:wrap;align-items:center">
+      <canvas id="cartimg" width="80" height="40" style="width:160px;image-rendering:pixelated;background:#000;border:3px solid #222;border-radius:4px"></canvas>
+      <label class="btn" style="cursor:pointer">🖼 Elegir imagen<input id="ct_imgf" type="file" accept="image/*" style="display:none"></label>
+      ${c.img?'<button class="btn" data-cact="imgx">Quitar imagen</button>':''}
+      <label>Segundos en pantalla<select id="ct_imgs">${[3,5,8,10,15].map(v=>`<option ${v===+c.imgSeg?'selected':''}>${v}</option>`).join('')}</select></label>
+    </div></div>
   <div class="card"><h3 style="margin-top:0">Horario del cartel</h3>
     <p class="note" style="margin-top:0">Formato 09:30-14:00,17:00-19:00. Vacío = cerrado ese día. Los festivos no los sabe el cartel: ese día pon un mensaje «Festivo».</p>
     <div class="grid">${CART_DIAS.map(([k,n])=>`<label>${n}<input id="ch_${k}" value="${esc(c.horario[k]||'')}" placeholder="cerrado"></label>`).join('')}</div>
@@ -62,7 +70,7 @@ function vCartel(){
 function cartLeerForm(){
   const c=CART;if(!c)return;const v=id=>{const e=$('#'+id);return e?e.value:null};
   if(v('ct_tit')!==null)c.titulo=v('ct_tit');if(v('ct_col')!==null)c.color=v('ct_col');if(v('ct_txt')!==null)c.texto=v('ct_txt');if(v('ct_hasta')!==null)c.hasta=v('ct_hasta');
-  if(v('ct_pie')!==null)c.pie=v('ct_pie');CART_DIAS.forEach(([k])=>{if(v('ch_'+k)!==null)c.horario[k]=v('ch_'+k)});
+  if(v('ct_pie')!==null)c.pie=v('ct_pie');if(v('ct_imgs')!==null)c.imgSeg=+v('ct_imgs');CART_DIAS.forEach(([k])=>{if(v('ch_'+k)!==null)c.horario[k]=v('ch_'+k)});
 }
 function cartEstado(){
   const c=CART,el=$('#cartest');if(!el)return;
@@ -72,25 +80,57 @@ function cartEstado(){
   if(bad.length)t+=`<br><b style="color:#c00">Horario mal escrito: ${bad.join(', ')}</b>`;
   el.innerHTML=t;
 }
+/* v43: imagen 80×40 en RGB565 (little-endian, base64), igual que la que decodifica el firmware */
+const CART_IMGCACHE={k:'',d:null};
+function cartImgData(b64){
+  if(!b64)return null;if(CART_IMGCACHE.k===b64)return CART_IMGCACHE.d;
+  const bin=atob(b64),id=new ImageData(80,40);
+  for(let i=0;i<3200;i++){const v=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8);
+    id.data[4*i]=((v>>11)&31)*255/31;id.data[4*i+1]=((v>>5)&63)*255/63;id.data[4*i+2]=(v&31)*255/31;id.data[4*i+3]=255}
+  CART_IMGCACHE.k=b64;CART_IMGCACHE.d=id;return id}
+async function cartImgDesde(file){
+  const bmp=await createImageBitmap(file),cv=document.createElement('canvas');cv.width=80;cv.height=40;const x=cv.getContext('2d');
+  x.fillStyle='#000';x.fillRect(0,0,80,40);const s=Math.min(80/bmp.width,40/bmp.height),w=bmp.width*s,h=bmp.height*s;
+  x.imageSmoothingQuality='high';x.drawImage(bmp,(80-w)/2,(40-h)/2,w,h);
+  const d=x.getImageData(0,0,80,40).data;let bin='';
+  for(let i=0;i<3200;i++){const v=((d[4*i]>>3)<<11)|((d[4*i+1]>>2)<<5)|(d[4*i+2]>>3);bin+=String.fromCharCode(v&255,v>>8)}
+  return btoa(bin)}
+function cartImgPintar(){const cv=$('#cartimg');if(!cv)return;const x=cv.getContext('2d'),id=cartImgData(CART&&CART.img);x.fillStyle='#000';x.fillRect(0,0,80,40);if(id)x.putImageData(id,0,0);else{x.fillStyle='#555';x.font='8px monospace';x.textAlign='center';x.fillText('sin imagen',40,23)}}
+/* «Abrimos …» igual que el firmware */
+function cartProxima(c,d=new Date()){
+  const DK=['dom','lun','mar','mie','jue','vie','sab'],DT=['dom','lun','mar','mié','jue','vie','sáb'],m=d.getHours()*60+d.getMinutes();
+  for(let k=0;k<8;k++){const dia=(d.getDay()+k)%7;let sig=1e9;
+    (c.horario[DK[dia]]||'').split(',').forEach(t=>{const r=t.trim().match(/^(\d{1,2}):(\d{2})-/);if(r){const a=r[1]*60+ +r[2];if(a>(k?-1:m)&&a<sig)sig=a}});
+    if(sig<1e9){const h=Math.floor(sig/60)+':'+String(sig%60).padStart(2,'0');return k===0?'Abrimos hoy a las '+h:k===1?'Abrimos mañana a las '+h:'Abrimos el '+DT[dia]+' a las '+h}}
+  return''}
+let cartFase={img:false,t:0,vueltas:0,txt:null,x0:0};
 function cartDibujar(ts){
   const cv=$('#cartcv');if(!cv||view!=='cartel'){cartAnim=0;return}
   cartLeerForm();const c=CART,x=cv.getContext('2d'),W=80;
   let tit,txt,col;
   if(cartActivo(c)){tit=cartAscii(c.titulo).toUpperCase().slice(0,13);txt=cartAscii(c.texto);col=CART_COL[c.color]||CART_COL.rojo}
-  else if(cartAbierto(c)){tit='ABIERTO';txt='';col=CART_COL.verde}else{tit='CERRADO';txt='Horario en el cristal';col=CART_COL.rojo}
-  x.fillStyle='#000';x.fillRect(0,0,80,40);x.fillStyle=col;x.fillRect(0,0,W,12);
-  x.textBaseline='top';x.font='bold 8px monospace';x.fillStyle='#fff';
-  x.textAlign='center';x.fillText(tit,W/2,2);
-  const hora=new Date().toTimeString().slice(0,5);
-  x.font='bold 15px monospace';
-  if(txt){x.textAlign='left';const w=x.measureText(txt).width,pos=W-((ts/35)%(w+W));x.fillStyle='#ffc800';x.fillText(txt,pos,13)}
-  else{x.textAlign='center';x.fillStyle='#c8c8c8';x.fillText(hora,W/2,13)}
-  const pie=(Math.floor(ts/4000)%2||!txt)?cartAscii(c.pie).slice(0,13)||'MASMASTERS':hora;
-  x.font='bold 8px monospace';x.fillStyle='#969696';x.textAlign='center';x.fillText(pie,W/2,31);x.textAlign='left';
+  else if(cartAbierto(c)){tit='ABIERTO';txt='';col=CART_COL.verde}else{tit='CERRADO';txt=cartProxima(c);col=CART_COL.rojo}
+  const F=cartFase;if(F.txt!==txt){F.txt=txt;F.x0=ts;F.vueltas=0}
+  const id=cartImgData(c.img);
+  if(id){if(F.img&&ts-F.t>(+c.imgSeg||5)*1000){F.img=false;F.t=ts;F.x0=ts;F.vueltas=0}
+    else if(!F.img&&((txt&&F.vueltas>=1)||(!txt&&ts-F.t>8000))){F.img=true;F.t=ts}}else F.img=false;
+  x.fillStyle='#000';x.fillRect(0,0,80,40);
+  if(F.img){x.putImageData(id,0,0)}
+  else{
+    x.fillStyle=col;x.fillRect(0,0,W,12);
+    x.textBaseline='top';x.font='bold 8px monospace';x.fillStyle=c.color==='amarillo'&&cartActivo(c)?'#000':'#fff';
+    x.textAlign='center';x.fillText(tit,W/2,2);
+    const hora=new Date().toTimeString().slice(0,5);
+    x.font='bold 15px monospace';
+    if(txt){x.textAlign='left';const w=x.measureText(txt).width,dx=(ts-F.x0)/30,pos=W-(dx%(w+W));F.vueltas=Math.floor(dx/(w+W));x.fillStyle='#ffc800';x.fillText(txt,pos,13)}
+    else{x.textAlign='center';x.fillStyle='#c8c8c8';x.fillText(hora,W/2,13)}
+    const pie=(txt&&Math.floor(ts/4000)%2)?hora:(cartAscii(c.pie).slice(0,13)||'MASMASTERS');
+    x.font='bold 8px monospace';x.fillStyle='#969696';x.textAlign='center';x.fillText(pie,W/2,31);x.textAlign='left';
+  }
   if(ts-cartUltE>1000){cartUltE=ts;cartEstado()}
   cartAnim=requestAnimationFrame(cartDibujar);
 }
-function cartIniciar(){if(!cartAnim)cartAnim=requestAnimationFrame(cartDibujar);cartEstado();
+function cartIniciar(){if(!cartAnim)cartAnim=requestAnimationFrame(cartDibujar);cartEstado();cartImgPintar();
   if(cloudOn()&&!cartPub)SB.from('cartel').select('data,updated_at').eq('id',1).then(({data,error})=>{
     if(error){cartPub='No encuentro la tabla «cartel» en Supabase: ejecuta el supabase.sql nuevo (Ayuda → Cartel exterior).';}
     else if(data&&data[0])cartPub='Publicado en el cartel por última vez: '+new Date(data[0].updated_at).toLocaleString('es-ES');
@@ -111,8 +151,11 @@ document.addEventListener('click',async e=>{
   if(a==='min'){c.hasta=cartFin(new Date(Date.now()+b.dataset.m*60000));render();return}
   if(a==='manana'){const d=new Date();d.setDate(d.getDate()+1);d.setHours(9,30,0,0);c.hasta=cartFin(d);render();return}
   if(a==='quitar'){c.modo='auto';c.hasta='';render();await cartPublicar();return}
+  if(a==='imgx'){c.img='';render();toast('Imagen quitada: pulsa «Publicar» para quitarla del cartel');return}
   if(a==='pub')await cartPublicar();
 });
+document.addEventListener('change',async e=>{if(view!=='cartel'||e.target.id!=='ct_imgf')return;const f=e.target.files[0];e.target.value='';if(!f||!CART)return;
+  try{cartLeerForm();CART.img=await cartImgDesde(f);render();toast('Imagen preparada: pulsa «Publicar en el cartel»')}catch(x){toast('No se pudo leer la imagen')}});
 async function cartPublicar(){
   cartLeerForm();const c=CART;
   const bad=CART_DIAS.filter(([k])=>!cartHorOk(c.horario[k]));if(bad.length){toast('Revisa el horario: hay días mal escritos');return}

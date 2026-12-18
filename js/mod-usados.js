@@ -121,11 +121,12 @@ function ventaDoc(f,borrador){
     :`<table class="totp"><tr><td>Base imponible</td><td class="n">${eur(f.base)}</td></tr><tr><td>IVA ${f.ivaPct} %</td><td class="n">${eur(f.iva)}</td></tr><tr class="b"><td>TOTAL</td><td class="n">${eur(f.total)}</td></tr></table>`;
   return{css:PRESU_CSS+`.doc .wm{position:absolute;top:110mm;left:0;right:0;text-align:center;font-size:48pt;color:rgba(180,35,24,.18);transform:rotate(-24deg);font-weight:700}.doc .page{position:relative}.doc .pie{margin-top:6mm;font-size:8.5pt;color:#444}.doc .rebu{border:1.5px solid #222;padding:2mm 3mm;font-weight:700;display:inline-block;margin-top:2mm}`,title:(borrador?'Borrador ':'Factura ')+(f.num||''),
   pages:[`<div class="page">${borrador?'<div class="wm">BORRADOR · SIN VALIDEZ</div>':''}
-  <div class="hd">${LOGO}<div class="co"><b>${esc(e.nombre)}</b>NIF ${esc(e.cif)}<br>${esc(e.dir)} · ${esc(e.cp)}</div><div class="tt"><h1>${tit}</h1><div>Nº <b>${esc(f.num||'(sin número)')}</b></div><div>Fecha de expedición: ${fd(f.fecha)}</div>${f.num?bcDocHTML(f.num):''}</div></div>
+  <div class="hd">${LOGO}<div class="co" style="flex:none"><b>${esc(e.nombre)}</b>NIF ${esc(e.cif)}<br>${esc(e.dir)} · ${esc(e.cp)}</div>${typeof MM_HTML_S==='string'?MM_HTML_S:''}<div class="tt"><h1>${tit}</h1><div>Nº <b>${esc(f.num||'(sin número)')}</b></div><div>Fecha de expedición: ${fd(f.fecha)}</div>${f.num?bcDocHTML(f.num):''}</div></div>
   <div class="two"><div class="box"><h2>Cliente</h2>${cli}</div><div class="box"><h2>Bien vendido</h2>${esc(f.aparato)}</div></div>
   ${neg?`<div class="sec"><h2>Rectifica la factura nº ${esc(f.rect.num)} de ${fd(f.rect.fecha)}</h2>Motivo: ${esc(f.rect.motivo)}. Importes en negativo.</div>`:''}
   <div class="sec"><table><tr><th>Concepto</th><th class="n">Cant.</th><th class="n">Importe</th></tr>${f.lineas.map(l=>`<tr><td>${esc(l.desc)}</td><td class="n">${l.cant}</td><td class="n">${eur(l.imp)}</td></tr>`).join('')}</table>${tot}</div>
   ${f.pago?`<p>Forma de pago: <b>${esc(f.pago)}</b></p>`:''}
+  ${typeof vfBloqueFactura==='function'?vfBloqueFactura(f):''}
   <div class="pie">${neg?'':garUsadoTxt(f)}</div></div>`]};
 }
 function garUsadoTxt(f){const e=f.emisor;return`<b>Garantía: ${f.gar||12} meses desde la entrega (${fd(f.fOper||f.fecha)}), hasta el ${fd(addM(f.fOper||f.fecha,f.gar||12))}.</b> Bien de segunda mano. Garante: ${esc(e.nombre)}, ${esc(e.dir)}, ${esc(e.cp)}. Para usarla, presente esta factura.`}
@@ -205,6 +206,7 @@ document.addEventListener('click',async e=>{
     if(f.gar===6&&!esCIF(f.cliente.nif)&&!(await confirmar('Has puesto 6 meses de garantía y el comprador no parece empresa. A un particular la ley exige mínimo 12 meses. ¿Emitir igualmente con 6?')))return;
     if(!(await confirmar(`¿Emitir factura ${f.rebu?'REBU':'en régimen general'} (${f.tipo}) de ${eur(f.total)}? Después no se puede modificar ni borrar: solo rectificar.`)))return;
     try{f.num=await facNumero(f.serie)}catch(x){toast(x.message);return}
+  if(typeof vfAlEmitir==='function')await vfAlEmitir(f);
     f.emitida=new Date().toISOString();const pr=persona(YO);f.por=pr?pr.nombre:'';
     u.facturas.push(f);u.estado='vendido';uLog(u,'Vendido por '+eur(f.total)+' · factura '+f.num+(f.rebu?' (REBU)':' (régimen general)')+' · garantía '+f.gar+' meses');uTouch(u);await save();render();
     toast('Factura '+f.num+' emitida');verDoc(ventaDoc(f),'Factura '+f.num+'.pdf','Factura '+f.num);return}
@@ -215,6 +217,7 @@ document.addEventListener('click',async e=>{
     Object.assign(f,{serie:'FR',tipo:'rectificativa',fecha:today(),rect:{num:o.num,fecha:o.fecha,motivo:m.trim()},base:-o.base,iva:-o.iva,total:-o.total,pagar:-o.total,lineas:o.lineas.map(l=>({...l,cant:-l.cant,imp:-l.imp}))});
     if(o.rebuInt)f.rebuInt={...o.rebuInt,margen:-o.rebuInt.margen,base:-o.rebuInt.base,cuota:-o.rebuInt.cuota};
     try{f.num=await facNumero('FR')}catch(x){toast(x.message);return}
+  if(typeof vfAlEmitir==='function')await vfAlEmitir(f);
     f.emitida=new Date().toISOString();o.anulada=f.num;u.facturas.push(f);u.estado='stock';
     uLog(u,'Factura '+o.num+' rectificada por '+f.num+' · '+m.trim()+' · el aparato vuelve a estar a la venta');uTouch(u);await save();render();toast('Rectificativa '+f.num+' emitida');return}
 });
