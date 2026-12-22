@@ -11,7 +11,7 @@ async function datDerivar(pw,s){const k=await crypto.subtle.importKey('raw',new 
   return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:b64d(s),iterations:310000},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 /* Se llama al activar el Modo Dios con la contraseña correcta */
 function datosLlave(pw){
-  const s=DB.cfg.datos?.s||b64e(crypto.getRandomValues(new Uint8Array(16)));
+  let s=DB.cfg.datos?.s||DB.cfg.datSal;if(!s){s=b64e(crypto.getRandomValues(new Uint8Array(16)));DB.cfg.datSal=s;if(SB)st().cfgDirty=true;save()}
   DAT_KP=datDerivar(pw,s).then(k=>{DAT_KEY={k,s};DAT_KP=null;if(view==='datos')render();return DAT_KEY}).catch(e=>{DAT_KP=null;console.log(e)});
 }
 async function datDescifrar(){
@@ -29,11 +29,41 @@ async function datCifrar(L,llave){
 }
 /* Al cambiar la contraseña del Modo Dios: se vuelve a cifrar con la nueva */
 async function datosRecifrar(pwNueva){
-  if(!DB.cfg.datos?.ct)return true;
-  let L;try{L=await datDescifrar()}catch(e){toast('No se pudieron abrir los datos importantes con la contraseña actual. Activa el Modo Dios otra vez y repite.');return false}
+  const notas=DB.items.filter(i=>i.privN?.ct);
+  if(!DB.cfg.datos?.ct&&!notas.length){DB.cfg.datSal=null;return true}
+  if(!DAT_KEY){toast('Activa el Modo Dios otra vez y repite el cambio de contraseña.');return false}
+  let L=null,N=[];
+  try{if(DB.cfg.datos?.ct)L=await datDescifrar();for(const i of notas)N.push([i,await privDescifrar(i.privN)])}catch(e){toast('No se pudieron abrir los datos cifrados con la contraseña actual. Activa el Modo Dios otra vez y repite.');return false}
   const s=b64e(crypto.getRandomValues(new Uint8Array(16))),K={k:await datDerivar(pwNueva,s),s};
-  await datCifrar(L,K);DAT_KEY=K;return true;
+  if(L)await datCifrar(L,K);
+  for(const[i,t]of N){i.privN=await privCifrar(t,K)}
+  DB.cfg.datSal=s;DAT_KEY=K;if(SB)st().cfgDirty=true;await save();return true;
 }
+/* Notas privadas de las entradas MS (cifradas con la llave del Modo Dios) */
+async function privCifrar(t,K=DAT_KEY){const iv=crypto.getRandomValues(new Uint8Array(12));
+  return{s:K.s,iv:b64e(iv),ct:b64e(await crypto.subtle.encrypt({name:'AES-GCM',iv},K.k,new TextEncoder().encode(t)))}}
+async function privDescifrar(p){if(!p?.ct)return'';if(!DAT_KEY||DAT_KEY.s!==p.s)throw new Error('llave');
+  return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(p.iv)},DAT_KEY.k,b64d(p.ct)))}
+let PRIV_CACHE={};
+function msCard(it){
+  const k=it.id,c=PRIV_CACHE[k];
+  if(c===undefined&&it.privN?.ct&&DAT_KEY){privDescifrar(it.privN).then(t=>{PRIV_CACHE[k]=t;if(view==='ficha'&&cur===k)render()}).catch(()=>{PRIV_CACHE[k]=null;if(view==='ficha'&&cur===k)render()})}
+  const txt=c??'',bloq=!DAT_KEY||(it.privN?.ct&&c===undefined),mal=c===null;
+  return `<div class="card" style="border:2px dashed #8a6d3b"><h3 style="margin-top:0">🔒 Entrada privada (MS)</h3>
+  <p class="note">Solo se ve en Modo Dios. Las entradas MS no se facturan ni se cobran. Si hubiera que cobrar algo, haz una entrada normal (TM o G).</p>
+  <label>Notas privadas (solo para ti, cifradas)
+  ${mal?'<div class="warn">No se pueden abrir: se cifraron con otra contraseña del Modo Dios.</div>':bloq?'<p class="note">⏳ Abriendo… Si no se abre, apaga y enciende el Modo Dios.</p>':`<textarea id="ms_priv" rows="6" style="width:100%">${esc(txt)}</textarea>`}</label>
+  <div class="bar" style="margin-top:8px">${bloq||mal?'':'<button class="btn p" data-msact="guardar">Guardar notas</button>'}<span class="sp"></span><button class="btn d" data-msact="borrar">🗑 Borrar esta entrada del todo</button></div></div>`}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-msact]');if(!b||view!=='ficha')return;
+  const it=DB.items.find(i=>i.id===cur);if(!it||it.serie!=='M'||!diosOn()){render();return}
+  try{
+    if(b.dataset.msact==='guardar'){const t=V('ms_priv');it.privN=t.trim()?await privCifrar(t):null;PRIV_CACHE[it.id]=t;await save();toast('Notas guardadas (cifradas)');return}
+    if(b.dataset.msact==='borrar'){
+      if(!(await confirmar('¿Borrar la entrada '+it.code+' con todos sus datos, fotos y notas? Se borra en todos los aparatos y en la nube. No se puede deshacer.')))return;
+      if(!(await confirmar('Segunda confirmación: ¿borrar '+it.code+' definitivamente?')))return;
+      if(SB)st().del.push(it.id);DB.items=DB.items.filter(i=>i.id!==it.id);delete PRIV_CACHE[it.id];await save();go('list');toast('Entrada '+it.code+' borrada')}
+  }catch(x){toast('Error: '+(x.message||x))}
+});
 /* Al acabar el Modo Dios se olvida la llave y lo descifrado */
 setInterval(()=>{if(!diosOn()&&(DAT_KEY||DAT_CACHE)){DAT_KEY=null;DAT_CACHE=null;datEdit=null;if(view==='datos')render()}},5000);
 

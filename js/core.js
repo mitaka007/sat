@@ -126,7 +126,7 @@ async function pushAll(){
     delete it.fotos;delete FOTOS[it.id];
   }
   for(const id of[...S.del]){
-    const{error}=await SB.from('sat_items').update({deleted:true}).eq('id',id);if(error)throw error;
+    const{error}=await SB.from('sat_items').update({deleted:true,data:{}}).eq('id',id);if(error)throw error;
     await SB.from('sat_fotos').delete().eq('item_id',id);S.del=S.del.filter(x=>x!==id);delete S.h[id];delete S.base[id];
   }
   if(S.cfgDirty){const{error}=await SB.from('sat_config').upsert({id:1,data:DB.cfg});if(error)throw error;S.cfgDirty=false}
@@ -240,6 +240,8 @@ const lineaDe=tipo=>{const k=tipoKey(tipo);return(k==='tm'||k==='sa'||k==='pl')?
 const ser=it=>DB.cfg.ser[it.linea||it.serie]||DB.cfg.ser.G; // precio/revisión: por línea (tipo de aparato) desde v36
 const SERIE_TXT={TM:'TM · Thermomix',G:'G · General (todo lo demás)',M:'MS · Manual (número puesto por el operario)'};
 const MS_PRE='MS-';
+/* v45.6: las entradas MS (manual) son privadas: solo se ven en Modo Dios */
+const msVer=i=>!i||i.serie!=='M'||(typeof diosOn==='function'&&diosOn());
 const msCode=n=>MS_PRE+String(n).trim().replace(/^MS-?/i,'');
 function manualSiguiente(){let mx=num(DB.cfg.manualIni)||0;for(const i of DB.items||[])if(i.serie==='M'&&!i.garantia){const d=parseInt(String(i.code).replace(/\D/g,''),10);if(d>mx)mx=d}return String(mx+1)}
 const lineaForm=()=>V('a_tipo')?lineaDe(V('a_tipo')):(V('serie')==='G'?'G':'TM');
@@ -423,7 +425,7 @@ function avisoCopia(){
     <button class="btn p" data-act="copiaYa">💾 Hacer copia ahora</button></div>`;
 }
 function avisoRetrasos(){
-  const L=DB.items.map(i=>[i,retraso(i)]).filter(([,r])=>r&&!r.pz&&(r.llamar||r.nivel!=='ok'));if(!L.length)return'';
+  const L=DB.items.filter(msVer).map(i=>[i,retraso(i)]).filter(([,r])=>r&&!r.pz&&(r.llamar||r.nivel!=='ok'));if(!L.length)return'';
   const v=L.filter(([,r])=>r.nivel==='vencido'),pr=L.filter(([,r])=>r.nivel==='pronto'),ll=L.filter(([,r])=>r.llamar);
   const lk=A=>A.map(([i,r])=>`<a href="#" data-goto="${i.id}">${esc(i.code)}</a> (${r.dias} d.${r.estado?' · '+ESTN[r.estado].toLowerCase():''})`).join(' · ');
   return `<div class="card ${v.length?'warnc':'ambc'}">${v.length?`<b>⛔ ${v.length} aparato${v.length>1?'s':''} con retraso injustificado (más de ${RET_DIAS} días laborables)</b><div class="note" style="margin:2px 0 6px">${lk(v)}</div>`:''}
@@ -432,7 +434,7 @@ function avisoRetrasos(){
     <div class="note" style="margin-top:4px">Si un aparato espera piezas, márcalo en su ficha (Seguimiento → «Esperando piezas») y deja de contar.</div></div>`;
 }
 function avisoPlazos(){
-  const L=DB.items.map(i=>[i,plazoPresu(i)]).filter(([,p])=>p&&p.nivel!=='ok');if(!L.length)return'';
+  const L=DB.items.filter(msVer).map(i=>[i,plazoPresu(i)]).filter(([,p])=>p&&p.nivel!=='ok');if(!L.length)return'';
   const v=L.filter(([,p])=>p.nivel==='vencido').length;
   return `<div class="card ${v?'warnc':'ambc'}"><b>${v?'⛔ '+v+' presupuesto'+(v>1?'s':'')+' fuera del plazo legal de 5 días hábiles':'⏳ Presupuestos que vencen pronto'}</b>
     <div class="note" style="margin-top:4px">${L.map(([i,p])=>`<a href="#" data-goto="${i.id}">${esc(i.code)}</a> (${p.usados} d.)`).join(' · ')}</div></div>`;
@@ -479,7 +481,7 @@ function pintarFlecha(){
 }
 addEventListener('resize',()=>{if(NEXT)pintarFlecha()});
 function urgentes(){
-  const L=DB.items.filter(i=>!i.fEntrega&&!i.deleted);
+  const L=DB.items.filter(i=>!i.fEntrega&&!i.deleted&&msVer(i));
   const pr=i=>{const r=typeof retraso==='function'?retraso(i):null,pz=plazoPresu(i);return(r&&r.nivel==='vencido'?0:pz&&pz.nivel==='vencido'?1:r&&r.nivel==='pronto'?2:pz&&pz.nivel==='pronto'?3:4)};
   return L.map(i=>[i,pr(i),pasoSiguiente(i)]).filter(x=>x[2]&&x[2].k!=='fin'&&x[2].k!=='esp').sort((a,b)=>a[1]-b[1]||(a[0].fRec||'').localeCompare(b[0].fRec||''));
 }
@@ -498,7 +500,7 @@ function siguientePaso(){
 const COLS=[['pre','Por presupuestar'],['esp','Esperando respuesta'],['rep','Por reparar'],['avi','Por avisar'],['rec','Por recoger']];
 function vBoard(){
   const G={};for(const[k]of COLS)G[k]=[];
-  for(const it of DB.items){if(it.fEntrega)continue;const st=pasoSiguiente(it);if(st&&G[st.col])G[st.col].push(it)}
+  for(const it of DB.items){if(it.fEntrega||!msVer(it))continue;const st=pasoSiguiente(it);if(st&&G[st.col])G[st.col].push(it)}
   const card=it=>{const r=typeof retraso==='function'?retraso(it):null,pz=plazoPresu(it),a=almacenaje(it);
     const warn=r&&r.nivel!=='ok'?(r.nivel==='vencido'?'⛔ ':'⏳ ')+r.dias+' días':pz&&pz.nivel!=='ok'?(pz.nivel==='vencido'?'⛔ ':'⏳ ')+'presupuesto '+pz.usados+'/5':'';
     return `<div class="bc" data-open="${it.id}" style="border-left-color:${REGC[regEstado(it)]}"><b>${esc(it.code)}</b>${it.piezas?.on?' 📦':''}${it.firmaPend?' ✍':''}<br>${esc(it.cli.nombre||'—')}<br><span class="note">${esc(apTxt(it.ap))}${warn?' · <b style="color:var(--warn)">'+warn+'</b>':''}${a.importe>0?' · almacenaje '+eur(a.importe):''}</span></div>`};
@@ -576,7 +578,7 @@ const bcDocHTML=(code,w=42,h=7)=>`<div style="margin:1mm 0 0 auto;width:${w}mm">
 function buscarEscaneado(txt){
   let s=String(txt||'').trim();const m=s.match(/#e=([^&\s]+)/);if(m)s=decodeURIComponent(m[1]);
   const n=bcVal(s);if(!n)return null;
-  const vivos=DB.items.filter(i=>!i.deleted);
+  const vivos=DB.items.filter(i=>!i.deleted&&msVer(i));
   return vivos.find(i=>bcVal(i.code)===n)||vivos.find(i=>(i.facturas||[]).some(f=>bcVal(f.num)===n))||null;
 }
 function accion(data){const b=document.createElement('button');b.style.display='none';Object.assign(b.dataset,data);document.body.append(b);b.click();b.remove()}
@@ -672,7 +674,7 @@ function nifCheck(v,dt){
 const nifN=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 function nifConocido(nif){
   const n=nifN(nif);if(n.length<8)return null;const R=[];
-  for(const i of DB.items)if(!i.deleted&&nifN(i.cli?.dni)===n)R.push({f:i.fRec||'',d:{dt:i.cli.dtipo,nombre:i.cli.nombre,dom:i.cli.dom,cp:i.cli.cp,tel:i.cli.tel,email:i.cli.email},de:'entrada '+i.code});
+  for(const i of DB.items)if(!i.deleted&&msVer(i)&&nifN(i.cli?.dni)===n)R.push({f:i.fRec||'',d:{dt:i.cli.dtipo,nombre:i.cli.nombre,dom:i.cli.dom,cp:i.cli.cp,tel:i.cli.tel,email:i.cli.email},de:'entrada '+i.code});
   for(const u of USD()){if(u.deleted)continue;const v=u.compra?.vend;if(v&&nifN(v.dni)===n)R.push({f:u.compra.fecha||'',d:{dt:v.dtipo,nombre:v.nombre,dom:v.dom,cp:v.cp,tel:v.tel},de:'compra '+u.compra.num});
     for(const f of u.facturas||[])if(nifN(f.cliente?.nif)===n)R.push({f:f.fecha||'',d:{nombre:f.cliente.nombre,dom:f.cliente.dom,cp:f.cliente.cp},de:'factura '+f.num})}
   for(const i of DB.items)for(const f of i.facturas||[])if(nifN(f.cliente?.nif)===n)R.push({f:f.fecha||'',d:{nombre:f.cliente.nombre,dom:f.cliente.dom,cp:f.cliente.cp},de:'factura '+f.num});
@@ -728,7 +730,7 @@ async function nifConfirmar(v,quien,dt){const r=nifCheck(v,dt);if(!r||r.ok)retur
 /* módulo reconocedor → js/mod-reconocedor.js */
 /* ================= CLIENTE CONOCIDO ================= */
 const telN=t=>String(t||'').replace(/\D/g,'').replace(/^34(?=\d{9}$)/,'');
-function clienteConocido(tel){const n=telN(tel);if(n.length<9)return null;return DB.items.filter(i=>!i.deleted&&(telN(i.cli?.tel)===n||telN(i.cli?.tel2)===n)).sort((a,b)=>(b.fRec||'').localeCompare(a.fRec||''))[0]||null}
+function clienteConocido(tel){const n=telN(tel);if(n.length<9)return null;return DB.items.filter(i=>!i.deleted&&msVer(i)&&(telN(i.cli?.tel)===n||telN(i.cli?.tel2)===n)).sort((a,b)=>(b.fRec||'').localeCompare(a.fRec||''))[0]||null}
 function pintarCliHint(){
   const h=$('#cliHint');if(!h||view!=='new')return;const it=clienteConocido(V('c_tel'));
   h.innerHTML=it?`<div class="cliHint">👤 <span><b>Cliente conocido:</b> ${esc(it.cli.nombre||'')} · última entrada ${esc(it.code)} (${fd(it.fRec)})</span><button class="btn p" data-act="cliFill" data-from="${it.id}">Rellenar sus datos</button></div>`:'';
@@ -738,7 +740,7 @@ function pintarCliHint(){
 const plantillas=()=>DB.cfg.plantillas||[];
 function vList(){
   const qq=q.trim().toLowerCase();
-  let L=DB.items.slice().sort((a,b)=>(b.fRec+b.code).localeCompare(a.fRec+a.code));
+  let L=DB.items.filter(msVer).sort((a,b)=>(b.fRec+b.code).localeCompare(a.fRec+a.code));
   if(fEst==='abiertos')L=L.filter(i=>estado(i)!=='entregado');
   else if(fEst!=='todos')L=L.filter(i=>estado(i)===fEst);
   if(qq)L=L.filter(i=>[i.code,i.cli.nombre,i.cli.tel,i.cli.tel2,i.cli.email,i.ap.tipo,i.ap.marca,i.ap.modelo,i.ap.nserie].join(' ').toLowerCase().includes(qq));
@@ -825,7 +827,7 @@ function vForm(it){tipoAnt='';lineaAnt='';
   return `<h2>${n?(garDraft?'Entrada en garantía '+esc(garDraft.code):'Nueva entrada'):'Editar '+esc(it.code)}</h2>
   ${it.garantia?`<div class="card" style="background:var(--acc2)"><b>Reclamación en garantía</b> de la reparación ${esc(it.garantia.code)}, recogida el ${fd(it.garantia.fRecogida)}${it.garantia.factura?' (factura nº '+esc(it.garantia.factura)+')':''}. Garantía hasta el ${fd(it.garantia.hasta)}. Sin cargo de revisión.</div>`:''}
   <div class="card"><h3>Entrada<button class="hl" data-help="entrada" aria-label="Ayuda">?</button></h3><div class="grid">
-    ${n&&!garDraft?S('serie','Serie de numeración',it.serie,[['TM',SERIE_TXT.TM],['G',SERIE_TXT.G],['M',SERIE_TXT.M]])+`<label id="m_wrap" style="${it.serie==='M'?'':'display:none'}">Nº de entrada (manual)<span style="display:flex;align-items:center;gap:6px"><b style="font-size:17px">MS-</b><input id="m_num" inputmode="numeric" style="flex:1" value="${it.serie==='M'?esc(manualSiguiente()):''}" placeholder="Escribe el número"></span></label><div id="m_aviso" class="warn" style="display:none;background:#fff3cd;border:1px solid #e0b300;color:#6b4e00;border-radius:8px;padding:8px 10px;margin:4px 0 8px;font-size:14px">⚠️ Es una <b>Thermomix</b> y la numeración está en <b>Manual</b>. Normalmente las Thermomix van en la serie <b>TM</b>.</div>`:`<label>Nº de entrada<input value="${esc(it.code)}" disabled></label>`}
+    ${n&&!garDraft?S('serie','Serie de numeración',it.serie,[['TM',SERIE_TXT.TM],['G',SERIE_TXT.G]].concat(diosOn()||it.serie==='M'?[['M',SERIE_TXT.M+' · privada']]:[]))+`<label id="m_wrap" style="${it.serie==='M'?'':'display:none'}">Nº de entrada (manual)<span style="display:flex;align-items:center;gap:6px"><b style="font-size:17px">MS-</b><input id="m_num" inputmode="numeric" style="flex:1" value="${it.serie==='M'?esc(manualSiguiente()):''}" placeholder="Escribe el número"></span></label><div id="m_aviso" class="warn" style="display:none;background:#fff3cd;border:1px solid #e0b300;color:#6b4e00;border-radius:8px;padding:8px 10px;margin:4px 0 8px;font-size:14px">⚠️ Es una <b>Thermomix</b> y la numeración está en <b>Manual</b>. Normalmente las Thermomix van en la serie <b>TM</b>.</div>`:`<label>Nº de entrada<input value="${esc(it.code)}" disabled></label>`}
     ${F('fRec','Fecha de recepción',it.fRec,'type="date"')}
     ${F('fPrevPresu','Fecha prevista del presupuesto',o.fPrevPresu,'type="date"')}
     ${selPersona('recibe','Recibido por (ELDOMTECS)',n?yoValido():(it.recibe||''))}
@@ -859,7 +861,7 @@ function vForm(it){tipoAnt='';lineaAnt='';
 }
 
 function vFicha(it){
-  if(!it)return'<p class="empty">Entrada no encontrada.</p>';
+  if(!it||!msVer(it))return'<p class="empty">Entrada no encontrada.</p>';
   const e=estado(it),s=ser(it),k=calc(it),a=almacenaje(it),p=it.presu||{lineas:[]};
   const dl=(t,v)=>v?`<dt>${t}</dt><dd>${esc(v)}</dd>`:'';
   const lineas=(p.lineas||[]).map((l,i)=>`<tr><td>${`<select data-l="${i}" data-f="t">${Object.entries(TIPO).map(([kk,v])=>`<option value="${kk}"${kk===l.t?' selected':''}>${v}</option>`).join('')}</select>`}</td>
@@ -926,7 +928,7 @@ function vFicha(it){
     ${it.fAviso&&!it.fEntrega&&a.faltan!==undefined?`<p class="note">Almacenaje a partir del ${fd(addD(it.fAviso,31))} (${a.faltan} días).</p>`:''}
   </div>
   ${respCard(it)}
-  ${facCard(it)}
+  ${it.serie==='M'?msCard(it):facCard(it)}
   <div class="card"><h3>Historial<button class="hl" data-help="historial" aria-label="Ayuda">?</button></h3>
     ${(it.hist||[]).length?`<ol class="hist">${(it.hist||[]).slice().reverse().map(h=>{const d=new Date(h.t);return `<li><span>${pad(d.getDate())}/${pad(d.getMonth()+1)} ${pad(d.getHours())}:${pad(d.getMinutes())}</span><b>${esc(h.a)}</b><small>${esc(h.u)}</small></li>`}).join('')}</ol>`:'<p class="note">Sin cambios registrados.</p>'}
   </div>`;
@@ -950,8 +952,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v45.5',APP_FECHA='17/12/2026';
+const APP_VER='v45.6',APP_FECHA='17/12/2026';
 const NOVEDADES=[
+ ['v45.6','22/12/2026',['Entradas MS (manual) privadas: solo se ven en Modo Dios (no salen en Entradas, Tablero, avisos, escáner ni búsquedas de clientes sin él). Tienen un cuadro de notas privadas cifradas y un botón para borrarlas del todo, también de la nube. Las MS no se facturan.','Al borrar cualquier entrada, su contenido se elimina también de la nube (antes solo se marcaba como borrada).']],
  ['v45.5','18/12/2026',['Facturas de venta de usados: llevan al dorso las condiciones generales de venta (garantía pactada, qué cubre y qué no, devoluciones, transporte e instalación, REBU, protección de datos) con casilla de firma del comprador. Imprimir a doble cara.']],
  ['v45.4','18/12/2026',['Tablero en el móvil: las columnas vacías se quedan en una franja fina con el nombre en vertical, y las demás ya no ocupan toda la altura de la pantalla.']],
  ['v45.3','18/12/2026',['Verifactu preparado pero DESACTIVADO: huella encadenada, QR tributario y registros para Hacienda listos para cuando sea obligatorio (anunciado: octubre de 2028). De momento no cambia nada en las facturas. En Ajustes (Modo Dios) hay una simulación con las facturas ya emitidas.']],
@@ -1014,7 +1017,7 @@ function vHelp(){
     <p>En «Entradas» ves por defecto lo que sigue en el taller. Usa el buscador (nº, nombre, teléfono, modelo) y el filtro de estado.</p>`)}
   ${sec('entrada','Nueva entrada y numeración',`<ul>
     <li><b>Serie TM</b> solo para <b>Thermomix</b>; <b>serie G</b> para todo lo demás (placas, cafeteras, lavadoras, frigoríficos…). La app elige la serie sola al poner el <b>tipo de aparato</b>. Cada serie lleva su propio contador y empieza de nuevo cada año.</li>
-    <li><b>Manual (MS-):</b> elige «MS · Manual» en Serie de numeración y escribe el número (la app propone el último manual + 1); el código queda como <b>MS-número</b>. Si el aparato es una Thermomix, la app avisa antes de guardar. Ese número sale en el resguardo y en la etiqueta. No toca los contadores TM y G y no deja repetir un número que ya exista.</li>
+    <li><b>Manual (MS-), privada:</b> solo aparece con el Modo Dios activo. Las entradas MS solo se ven en Modo Dios, no se facturan, tienen notas privadas cifradas y se pueden borrar del todo. Para crearla, elige «MS · Manual» en Serie de numeración y escribe el número (la app propone el último manual + 1); el código queda como <b>MS-número</b>. Si el aparato es una Thermomix, la app avisa antes de guardar. Ese número sale en el resguardo y en la etiqueta. No toca los contadores TM y G y no deja repetir un número que ya exista.</li>
     <li>La <b>tarifa y el máximo de la revisión</b> van por tipo de aparato, no por la serie: Thermomix, placas y cafeteras superautomáticas siguen como línea electrónica (60 min) aunque se numeren en G.</li>
     <li><b>Tipo, marca y modelo:</b> pulsa la flecha ▾ para ver la lista o empieza a escribir para filtrarla. Si no está en la lista, escríbelo tal cual: se guarda igual y la próxima vez aparece como sugerencia. Al elegir <i>Thermomix</i> la marca se pone sola y el modelo ofrece TM21…TM7; con una cafetera salen Saeco, Philips, Jura y De'Longhi con sus modelos más comunes; con una placa electrónica, las marcas de aire acondicionado. El tipo también elige la serie (TM o G) en las entradas nuevas; puedes cambiarla a mano.</li>
     <li><b>Recibido por:</b> en los móviles se rellena solo con su dueño; en los ordenadores elige la persona. Su nombre y firma salen en el resguardo.</li>
@@ -1287,7 +1290,7 @@ function regEstado(it){
 const fDado=it=>(it.presu?.envios||[])[0]?.f||'';
 function regFilas(){
   const qq=rQ.trim().toLowerCase();
-  let L=DB.items.slice().sort((a,b)=>(b.fRec+b.code).localeCompare(a.fRec+a.code));
+  let L=DB.items.filter(msVer).sort((a,b)=>(b.fRec+b.code).localeCompare(a.fRec+a.code));
   if(rMes)L=L.filter(i=>(i.fRec||'').slice(0,7)===rMes);
   if(qq)L=L.filter(i=>[i.code,i.cli.nombre,i.cli.tel,i.ap.tipo,i.ap.marca,i.ap.modelo,i.factura].join(' ').toLowerCase().includes(qq));
   return L;
@@ -1716,7 +1719,7 @@ async function firmarPendiente(it,auto){
   }finally{firmando=false}
 }
 function avisoFirmas(){
-  const L=DB.items.filter(i=>i.firmaPend);if(!L.length)return'';
+  const L=DB.items.filter(i=>i.firmaPend&&msVer(i));if(!L.length)return'';
   if(!WAT)return `<div class="card ambc"><b>✍ ${L.length} firma${L.length>1?'s':''} esperando en el móvil del taller</b><div class="note" style="margin-top:4px">${L.map(i=>`<a href="#" data-goto="${i.id}">${esc(i.code)}</a> (${FIRN[i.firmaPend.tipo]})`).join(' · ')}</div></div>`;
   return `<div class="card ambc"><b>✍ Firmas pendientes en este móvil (${L.length})</b>${L.map(i=>`<div class="bar" style="margin-top:8px;align-items:center"><span style="flex:1 1 200px"><b>${esc(i.code)}</b> · ${esc(i.cli.nombre)} · ${FIRN[i.firmaPend.tipo]}</span><button class="btn p" data-firq="${esc(i.id)}">Firmar</button><button class="btn" data-firx="${esc(i.id)}" aria-label="Quitar">✕</button></div>`).join('')}</div>`;
 }
@@ -1730,7 +1733,7 @@ setInterval(()=>{
   }
 },4000);
 function avisoCola(){
-  const L=[];for(const it of DB.items)for(const q of(it.envPend||[]))L.push([it,q]);
+  const L=[];for(const it of DB.items.filter(msVer))for(const q of(it.envPend||[]))L.push([it,q]);
   if(!L.length)return'';
   if(!WAT)return `<div class="card ambc"><b>📱 ${L.length} envío${L.length>1?'s':''} esperando en el móvil del taller</b><div class="note" style="margin-top:4px">${L.map(([it,q])=>`<a href="#" data-goto="${it.id}">${esc(it.code)}</a> (${esc(ENVN[q.k])})`).join(' · ')}</div></div>`;
   return `<div class="card ambc"><b>📱 Para enviar por WhatsApp desde este móvil (${L.length})</b>
