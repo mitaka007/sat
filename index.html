@@ -84,6 +84,11 @@ table.ln td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-n
 .kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:15px}.kv dt{color:var(--mut)}.kv dd{margin:0}
 @media(max-width:520px){.kv{grid-template-columns:1fr}.kv dd{margin-bottom:6px}}
 .note{font-size:13px;color:var(--mut)}
+.pendb{background:#fff;color:#111;border:0;border-radius:8px;padding:8px 10px;font-weight:700;cursor:pointer;font-size:15px}
+.pend-ov{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:900;display:flex;align-items:flex-end;justify-content:center}
+.pend-sh{background:var(--card,#fff);color:inherit;width:min(640px,100%);max-height:85vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px 16px 18px;box-shadow:0 -6px 24px rgba(0,0,0,.3)}
+@media(min-width:701px){.pend-ov{align-items:center}.pend-sh{border-radius:16px}}
+.pend-sh details{border-top:1px solid #ddd;padding:6px 0}.pend-sh summary{font-weight:700;cursor:pointer;padding:4px 0}.pend-sh .pi{display:block;padding:6px 4px;border-radius:6px;text-decoration:none;color:inherit}.pend-sh .pi:hover{background:rgba(0,0,0,.06)}
 .nextb{background:#c62828;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;font-size:15px}
 .scanb{background:#fff;color:#123;border:0;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;font-size:15px;letter-spacing:-1px}
 .nextb.on{box-shadow:0 0 0 3px #ffcdd2}
@@ -187,11 +192,13 @@ dialog::backdrop{background:#0007}
   <div class="t">ELDOMTECS · SAT<span class="ver" id="ver"></span><span class="diosT" id="diosT">MODO DIOS</span><small id="fs">Cargando…</small></div>
   <button id="scanBtn" class="scanb" title="Escanear el código de una etiqueta, resguardo o factura">▮▯▮ Escanear</button>
   <button id="nextBtn" class="nextb" title="Muestra con una flecha el siguiente paso">➡ Siguiente paso</button>
+  <button id="pendBtn" class="pendb" title="Lista de cosas pendientes">📋 <b id="pendN">0</b></button>
   <button id="diosBtn" class="dios" title="Modo Dios" aria-label="Modo Dios"><i></i></button>
   <nav>
     <button data-v="list" class="on">Entradas</button>
     <button data-v="new">+ Nueva entrada</button>
     <button data-v="board">Tablero</button>
+    <button data-v="caja">Caja</button>
     <button data-v="control">🎛 Control</button>
     <button data-v="usados" data-dios>Usados</button>
     <button data-v="gastos">Gastos</button>
