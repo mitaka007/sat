@@ -200,8 +200,63 @@ function vGastos(){
     ${F('ga_ret','Retención (%)',a.ret??19,'inputmode="decimal"')}
     <label>Forma de pago<select id="ga_pago">${GPAGO.map(p=>`<option${(a.pago||'Transferencia')===p?' selected':''}>${p}</option>`).join('')}</select></label></div>
     <div class="bar" style="margin-top:10px"><button class="btn p" data-gact="alqGuardar">Guardar alquiler</button></div>
-    <p class="note" style="margin-bottom:0">Si el arrendador es una empresa o persona que no aplica retención (lo pone su factura), pon 0 %.</p></details>`;
+    <p class="note" style="margin-bottom:0">Si el arrendador es una empresa o persona que no aplica retención (lo pone su factura), pon 0 %.</p></details>
+  ${vAnual(y)}`;
 }
+/* ---------- v47: resúmenes anuales 390 · 180 · 190 · 347 ---------- */
+const M347=3005.06;
+function anualCalc(y){
+  const T=[0,1,2,3].map(q=>trimCalc(y,q)),dev={};
+  for(const k of T)for(const[p,o]of Object.entries(k.dev)){dev[p]=dev[p]||{b:0,c:0};dev[p].b+=o.b;dev[p].c+=o.c}
+  for(const p in dev){dev[p].b=r2(dev[p].b);dev[p].c=r2(dev[p].c)}
+  const sum=f=>r2(T.reduce((t,k)=>t+f(k),0));
+  const r={y,T,dev,totDev:sum(k=>k.totDev),dcB:sum(k=>k.dc.b),dcC:sum(k=>k.dc.c),diB:sum(k=>k.di.b),diC:sum(k=>k.di.c),totDed:sum(k=>k.totDed),res:T.map(k=>k.res),
+    m180:{b:sum(k=>k.m115.b),r:sum(k=>k.m115.r)},m190:{b:sum(k=>k.m111.b),r:sum(k=>k.m111.r)}};
+  // perceptores del 180 / 190
+  const per=t=>{const P={};for(const k of T)for(const g of k['m'+(t==='alq'?'115':'111')].L){const id=gNif(g.prov?.nif)||g.prov?.nombre||'?';P[id]=P[id]||{nif:gNif(g.prov?.nif),nombre:g.prov?.nombre||'',b:0,r:0};P[id].b+=gCalc(g).base;P[id].r+=num(g.ret)}return Object.values(P).map(p=>({...p,b:r2(p.b),r:r2(p.r)}))};
+  r.p180=per('alq');r.p190=per('prof');
+  // 347: clientes (facturas emitidas, total con IVA) y proveedores (gastos, total)
+  const C={},Pv={},qOf=f=>Math.floor((+String(f).slice(5,7)-1)/3);
+  for(const k of T){
+    for(const f of k.em){if(f.anulada)continue;const nif=gNif(f.cliente?.nif);if(!nif)continue;const o=C[nif]=C[nif]||{nif,nombre:f.cliente?.nombre||'',t:0,q:[0,0,0,0]};const v=num(f.total);o.t+=v;o.q[qOf(f.fecha)]+=v}
+    for(const g of k.G){const nif=gNif(g.prov?.nif);if(!nif)continue;if(g.retTipo==='alq'||g.retTipo==='prof')continue;const o=Pv[nif]=Pv[nif]||{nif,nombre:g.prov?.nombre||'',t:0,q:[0,0,0,0]};const v=gCalc(g).total;o.t+=v;o.q[qOf(g.fecha)]+=v}}
+  const fin=O=>Object.values(O).map(o=>({...o,t:r2(o.t),q:o.q.map(r2)})).filter(o=>o.t>M347).sort((a,b)=>b.t-a.t);
+  r.c347=fin(C);r.p347=fin(Pv);
+  r.sinNif=T.reduce((t,k)=>t+k.em.filter(f=>!f.anulada&&!gNif(f.cliente?.nif)).length,0);
+  return r;
+}
+function vAnual(y){
+  const a=anualCalc(y),tr=(l,v)=>`<tr><td>${l}</td><td class="n"><b>${v}</b></td></tr>`;
+  const plz=`hasta el ${fd(gPlazo(y,3,'303'))}`;
+  const tabla=(L,cols)=>L.length?`<table class="tbl" style="width:100%"><tr>${cols.map(c=>`<th${c[2]?' class="n"':''}>${c[0]}</th>`).join('')}</tr>${L.map(o=>`<tr>${cols.map(c=>`<td${c[2]?' class="n"':''}>${c[1](o)}</td>`).join('')}</tr>`).join('')}</table>`:'<p class="note">Nadie supera el límite.</p>';
+  const q4=o=>o.q.map(eur).join(' · ');
+  return `<details class="card" id="anual"><summary><b>📅 Resúmenes anuales de ${y}</b> · 390, 180, 190 y 347</summary>
+  <p class="note">Suma de los cuatro trimestres de ${y} con los datos de la app. Sirve para rellenar los modelos en la sede de la AEAT y para que el asesor los revise. Comprueba antes que los cuatro trimestres están completos.</p>
+  <h3>Modelo 390 · resumen anual del IVA <span class="note">(${plz})</span></h3>
+  <table class="tbl" style="width:100%">${Object.entries(a.dev).sort((x,z)=>+x[0]-+z[0]).map(([p,o])=>tr('IVA devengado al '+p+' % · base '+eur(o.b),eur(o.c))).join('')}
+  ${tr('Total IVA devengado',eur(a.totDev))}${tr('IVA deducible en gastos corrientes · base '+eur(a.dcB),eur(a.dcC))}${tr('IVA deducible en bienes de inversión · base '+eur(a.diB),eur(a.diC))}${tr('Total IVA deducible',eur(a.totDed))}
+  ${tr('Resultado de los 303 por trimestre',a.res.map(eur).join(' · '))}</table>
+  <h3>Modelo 180 · retenciones del alquiler <span class="note">(${plz})</span></h3>
+  <p>Base ${eur(a.m180.b)} · retenciones <b>${eur(a.m180.r)}</b> (debe coincidir con la suma de los cuatro 115).</p>
+  ${tabla(a.p180,[['NIF',o=>esc(o.nif||'—')],['Arrendador',o=>esc(o.nombre)],['Base',o=>eur(o.b),1],['Retención',o=>eur(o.r),1]])}
+  <p class="note">El 180 pide además la referencia catastral y la dirección del local: están en el contrato de alquiler.</p>
+  <h3>Modelo 190 · retenciones de profesionales <span class="note">(${plz})</span></h3>
+  ${a.p190.length?`<p>Base ${eur(a.m190.b)} · retenciones <b>${eur(a.m190.r)}</b> (debe coincidir con la suma de los cuatro 111).</p>`+tabla(a.p190,[['NIF',o=>esc(o.nif||'—')],['Profesional',o=>esc(o.nombre)],['Base',o=>eur(o.b),1],['Retención',o=>eur(o.r),1]]):'<p class="note">No hubo retenciones a profesionales: no hay que presentar el 190.</p>'}
+  <h3>Modelo 347 · operaciones de más de ${eur(M347)} <span class="note">(hasta el ${fd(y+1+'-03-01')} aprox.)</span></h3>
+  <p class="note">Importes con IVA, por trimestres (1T · 2T · 3T · 4T). No incluye el alquiler ni los profesionales con retención (van en el 180 y el 190). Las ventas en REBU y las de clientes sin NIF no se pueden incluir sin NIF${a.sinNif?`: hay <b>${a.sinNif}</b> facturas sin NIF del cliente`:''}.</p>
+  <h4>Clientes</h4>${tabla(a.c347,[['NIF',o=>esc(o.nif)],['Cliente',o=>esc(o.nombre)],['Total',o=>eur(o.t),1],['Por trimestre',o=>q4(o),1]])}
+  <h4>Proveedores</h4>${tabla(a.p347,[['NIF',o=>esc(o.nif)],['Proveedor',o=>esc(o.nombre)],['Total',o=>eur(o.t),1],['Por trimestre',o=>q4(o),1]])}
+  <div class="bar"><button class="btn" data-anual="csv" data-y="${y}">⬇ Descargar resumen (Excel / CSV)</button></div></details>`;
+}
+function anualCSV(y){const a=anualCalc(y),n=v=>String(r2(v).toFixed(2)).replace('.',','),q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',R=[];
+  R.push(['RESUMEN ANUAL '+y]);R.push([]);R.push(['Modelo 390','Tipo %','Base','Cuota']);
+  for(const[p,o]of Object.entries(a.dev))R.push(['IVA devengado',p,n(o.b),n(o.c)]);
+  R.push(['IVA deducible corriente','',n(a.dcB),n(a.dcC)]);R.push(['IVA deducible inversión','',n(a.diB),n(a.diC)]);R.push(['Resultado anual','','',n(a.totDev-a.totDed)]);R.push([]);
+  for(const[t,L]of[['Modelo 180',a.p180],['Modelo 190',a.p190]]){R.push([t,'NIF','Nombre','Base','Retención']);for(const o of L)R.push(['',o.nif,o.nombre,n(o.b),n(o.r)]);R.push([])}
+  for(const[t,L]of[['Modelo 347 clientes',a.c347],['Modelo 347 proveedores',a.p347]]){R.push([t,'NIF','Nombre','Total','1T','2T','3T','4T']);for(const o of L)R.push(['',o.nif,o.nombre,n(o.t),...o.q.map(n)]);R.push([])}
+  return '\ufeff'+R.map(r=>r.map(q).join(';')).join('\r\n')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-anual]');if(!b)return;const y=+b.dataset.y;
+  const bl=new Blob([anualCSV(y)],{type:'text/csv;charset=utf-8'}),u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download='Resumen anual '+y+'.csv';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)});
 function vGasto(){
   const g=curG?GAS().find(x=>x.id===curG):null,o=g||gDraft||{fecha:today(),doc:'fac',cat:'rep',lineas:[{b:'',p:21,c:''}],pctDed:100,retTipo:'',ret:'',pago:'Tarjeta',prov:{nombre:'',nif:''}};
   const L=[0,1,2].map(i=>o.lineas?.[i]||{b:'',p:21,c:''});
