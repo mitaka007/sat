@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Masmasters · Recogidas con aviso a ELDOMTECS SAT
  * Description: Formulario de recogida con pago por adelantado (WooCommerce). Al confirmarse el pago, los datos pasan solos a la app ELDOMTECS SAT. Uso: [masmasters_recogida]
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -20,6 +20,8 @@ final class MM_Recogidas {
 	const ESPERAS   = array( 60, 300, 900, 3600, 21600, 43200, 86400 ); // reintentos: 1 min … 24 h
 	const MODELOS   = array( 'TM21', 'TM31', 'TM5', 'TM6' );
 	const PROVINCIAS = array( '46' => 'V', '12' => 'CS', '03' => 'A' );
+	const FUERA     = 'mm_recogidas_fuera'; // peticiones de fuera de la zona (sin datos personales)
+	const NOMBRES   = array( '01' => 'Álava', '02' => 'Albacete', '03' => 'Alicante', '04' => 'Almería', '05' => 'Ávila', '06' => 'Badajoz', '07' => 'Baleares', '08' => 'Barcelona', '09' => 'Burgos', '10' => 'Cáceres', '11' => 'Cádiz', '12' => 'Castellón', '13' => 'Ciudad Real', '14' => 'Córdoba', '15' => 'A Coruña', '16' => 'Cuenca', '17' => 'Girona', '18' => 'Granada', '19' => 'Guadalajara', '20' => 'Gipuzkoa', '21' => 'Huelva', '22' => 'Huesca', '23' => 'Jaén', '24' => 'León', '25' => 'Lleida', '26' => 'La Rioja', '27' => 'Lugo', '28' => 'Madrid', '29' => 'Málaga', '30' => 'Murcia', '31' => 'Navarra', '32' => 'Ourense', '33' => 'Asturias', '34' => 'Palencia', '35' => 'Las Palmas', '36' => 'Pontevedra', '37' => 'Salamanca', '38' => 'Santa Cruz de Tenerife', '39' => 'Cantabria', '40' => 'Segovia', '41' => 'Sevilla', '42' => 'Soria', '43' => 'Tarragona', '44' => 'Teruel', '45' => 'Toledo', '46' => 'Valencia', '47' => 'Valladolid', '48' => 'Bizkaia', '49' => 'Zamora', '50' => 'Zaragoza', '51' => 'Ceuta', '52' => 'Melilla' );
 
 	private static $errores = array();
 
@@ -117,7 +119,9 @@ final class MM_Recogidas {
 		$campo( 'condiciones', 'Enlace a las condiciones del servicio', 'url' );
 		echo '</table><p><button class="button button-primary" name="mm_guardar" value="si">Guardar</button> <button class="button" name="mm_guardar" value="probar">Guardar y probar la conexión</button></p></form>';
 		echo '<h2>Clave de la conexión</h2><p>Copia esta línea, pégala en Supabase → SQL Editor → New query y pulsa Run. No la compartas con nadie.</p><p><input type="text" readonly class="large-text code" onclick="this.select()" value="' . esc_attr( $sql ) . '"></p>';
-		echo '<h2>Formulario</h2><p>Escribe <code>[masmasters_recogida]</code> en la página «Pedir recogida».</p></div>';
+		echo '<h2>Formulario</h2><p>Escribe <code>[masmasters_recogida]</code> en la página «Pedir recogida».</p>';
+		self::informe_fuera();
+		echo '</div>';
 	}
 
 	/* ---------- formulario ---------- */
@@ -151,7 +155,7 @@ final class MM_Recogidas {
 		$h .= $t( 'tel', 'Teléfono con WhatsApp', 'tel', 'tel', 'required maxlength="20"' );
 		$h .= $t( 'email', 'Correo electrónico', 'email', 'email', 'required maxlength="120"' );
 		$h .= $t( 'dom', 'Dirección de recogida (calle, número, piso)', 'text', 'street-address', 'required maxlength="200"' );
-		$h .= $t( 'cp', 'Código postal', 'text', 'postal-code', 'required inputmode="numeric" pattern="(46|12|03)[0-9]{3}" maxlength="5" title="Recogemos en Valencia (46), Castellón (12) y Alicante (03)"' );
+		$h .= $t( 'cp', 'Código postal', 'text', 'postal-code', 'required inputmode="numeric" pattern="[0-9]{5}" maxlength="5" title="Recogemos en la Comunidad Valenciana: Valencia, Castellón y Alicante"' );
 		$h .= $t( 'pob', 'Población', 'text', 'address-level2', 'required maxlength="80"' );
 		$h .= '<p><label for="mm_modelo">Modelo</label><select id="mm_modelo" name="mm_modelo" required><option value="">Elige tu modelo</option>';
 		foreach ( self::MODELOS as $m ) {
@@ -204,7 +208,12 @@ final class MM_Recogidas {
 			$e[] = 'El correo no es correcto.';
 		}
 		if ( ! preg_match( '/^(46|12|03)\d{3}$/', $d['cp'] ) ) {
-			$e[] = 'Solo recogemos en las provincias de Valencia, Castellón y Alicante.';
+			if ( preg_match( '/^(\d\d)\d{3}$/', $d['cp'], $m ) && isset( self::NOMBRES[ $m[1] ] ) ) {
+				self::apuntar_fuera( $m[1], $d['modelo'] );
+				$e[] = 'De momento solo recogemos en la Comunidad Valenciana (Valencia, Castellón y Alicante). Hemos apuntado que nos lo piden desde ' . self::NOMBRES[ $m[1] ] . ' para ampliar el servicio. Si quieres, escríbenos por WhatsApp al 963 369 549.';
+			} else {
+				$e[] = 'El código postal no es correcto.';
+			}
 		}
 		if ( ! in_array( $d['modelo'], self::MODELOS, true ) ) {
 			$e[] = 'Elige el modelo.';
@@ -246,6 +255,56 @@ final class MM_Recogidas {
 		$pedido->save();
 		wp_safe_redirect( $pedido->get_checkout_payment_url() );
 		exit;
+	}
+
+	/* Apunta una petición de fuera de la zona: solo fecha, provincia y modelo, sin datos personales. */
+	private static function apuntar_fuera( $prov, $modelo ) {
+		$l     = get_option( self::FUERA, array() );
+		$l     = is_array( $l ) ? $l : array();
+		$ahora = time();
+		$ult   = end( $l );
+		if ( $ult && $ult['p'] === $prov && $ahora - (int) $ult['t'] < 600 ) {
+			return; // el mismo formulario enviado varias veces
+		}
+		$l[] = array( 't' => $ahora, 'p' => $prov, 'm' => in_array( $modelo, self::MODELOS, true ) ? $modelo : '' );
+		update_option( self::FUERA, array_slice( $l, -1000 ), false );
+	}
+
+	private static function informe_fuera() {
+		$l = get_option( self::FUERA, array() );
+		$l = is_array( $l ) ? $l : array();
+		echo '<h2>Peticiones de fuera de la zona</h2>';
+		if ( ! $l ) {
+			echo '<p>Todavía nadie ha pedido una recogida desde fuera de la Comunidad Valenciana.</p>';
+			return;
+		}
+		$desde = time() - 365 * DAY_IN_SECONDS;
+		$c     = array();
+		$mes   = array();
+		foreach ( $l as $x ) {
+			if ( (int) $x['t'] < $desde ) {
+				continue;
+			}
+			$c[ $x['p'] ]   = ( $c[ $x['p'] ] ?? 0 ) + 1;
+			$k              = wp_date( 'Y-m', (int) $x['t'] );
+			$mes[ $k ]      = ( $mes[ $k ] ?? 0 ) + 1;
+		}
+		arsort( $c );
+		krsort( $mes );
+		echo '<p>Quién intenta pedir una recogida desde otras provincias en los últimos 12 meses. Solo se guarda la fecha, la provincia y el modelo, sin datos personales.</p>';
+		echo '<table class="widefat striped" style="max-width:520px"><thead><tr><th>Provincia</th><th>Peticiones</th></tr></thead><tbody>';
+		foreach ( $c as $p => $n ) {
+			echo '<tr><td>' . esc_html( self::NOMBRES[ $p ] ?? $p ) . '</td><td>' . (int) $n . '</td></tr>';
+		}
+		echo '</tbody></table><p></p><table class="widefat striped" style="max-width:520px"><thead><tr><th>Mes</th><th>Peticiones</th></tr></thead><tbody>';
+		foreach ( $mes as $k => $n ) {
+			echo '<tr><td>' . esc_html( $k ) . '</td><td>' . (int) $n . '</td></tr>';
+		}
+		echo '</tbody></table><h3>Últimas 20</h3><ul>';
+		foreach ( array_slice( array_reverse( $l ), 0, 20 ) as $x ) {
+			echo '<li>' . esc_html( wp_date( 'd/m/Y H:i', (int) $x['t'] ) . ' · ' . ( self::NOMBRES[ $x['p'] ] ?? $x['p'] ) . ( $x['m'] ? ' · ' . $x['m'] : '' ) ) . '</li>';
+		}
+		echo '</ul>';
 	}
 
 	/* Reduce la foto y la devuelve como JPEG sin metadatos (tampoco la ubicación). */
