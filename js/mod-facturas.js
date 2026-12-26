@@ -15,15 +15,21 @@ function facLineas(it,conAlm){
     for(const l of it.presu.lineas){const c=num(l.cant)||0;if(!c||!num(l.precio))continue;
       L.push({desc:(TIPO[l.t]||'')+(l.desc&&l.desc.trim().toLowerCase()!==(TIPO[l.t]||'').toLowerCase()?': '+l.desc.trim():''),cant:c,ud:l.t==='mo'?'h':'',precio:r2(num(l.precio)),imp:r2(c*num(l.precio))})}
   }else if(num(it.op.rev)>0&&ac!=='si'){
-    const b=r2(num(it.op.rev)/iva);L.push({desc:'Revisión y elaboración de presupuesto'+(ac==='no'?' (presupuesto no aceptado)':''),cant:1,ud:'',precio:b,imp:b});
+    const g=num(it.op.rev),b=r2(g/iva);L.push({g,desc:'Revisión y elaboración de presupuesto'+(ac==='no'?' (presupuesto no aceptado)':''),cant:1,ud:'',precio:b,imp:b});
   }
-  if(it.garExt&&(ac==='si'||sinPresu)&&L.length){const b=r2(num(it.garExt.precio)/iva);L.push({desc:'Ampliación de garantía comercial: +'+it.garExt.meses+' meses (total '+(GAR_MESES+num(it.garExt.meses))+' meses desde la recogida)',cant:1,ud:'',precio:b,imp:b})}
+  if(it.garExt&&(ac==='si'||sinPresu)&&L.length){const g=num(it.garExt.precio),b=r2(g/iva);L.push({g,desc:'Ampliación de garantía comercial: +'+it.garExt.meses+' meses (total '+(GAR_MESES+num(it.garExt.meses))+' meses desde la recogida)',cant:1,ud:'',precio:b,imp:b})}
   const a=almacenaje(it);
-  if(conAlm&&a.importe>0){const b=r2(a.importe/iva);L.push({desc:'Almacenaje: '+a.dias+' días × '+eur(a.rate)+' (IVA incl.)',cant:1,ud:'',precio:b,imp:b})}
-  for(const x of transpL(it)){const b=r2(x.imp/iva);L.push({desc:x.t,cant:1,ud:'',precio:b,imp:b})}
+  if(conAlm&&a.importe>0){const g=a.importe,b=r2(g/iva);L.push({g,desc:'Almacenaje: '+a.dias+' días × '+eur(a.rate)+' (IVA incl.)',cant:1,ud:'',precio:b,imp:b})}
+  for(const x of transpL(it)){const g=x.imp,b=r2(g/iva);L.push({g,desc:x.t,cant:1,ud:'',precio:b,imp:b})}
   return L;
 }
-function facCalc(L,cuenta){const base=r2(L.reduce((t,l)=>t+l.imp,0)),iva=r2(base*DB.cfg.iva/100),total=r2(base+iva);return{base,iva,ivaPct:DB.cfg.iva,total,cuenta:r2(cuenta||0),pagar:r2(total-(cuenta||0))}}
+/* g = precio cerrado con IVA (revisión, transporte…): el total respeta esos precios al céntimo y el redondeo se ajusta en la última de esas líneas */
+function facCalc(L,cuenta){
+  const p=1+DB.cfg.iva/100,ult=L.filter(l=>l.g).pop();let base=r2(L.reduce((t,l)=>t+l.imp,0)),total=r2(base+r2(base*(p-1)));
+  if(ult){total=r2(L.reduce((t,l)=>t+(l.g||l.imp*p),0));const d=r2(r2(total/p)-base);base=r2(base+d);ult.imp=ult.precio=r2(ult.imp+d)}
+  for(const l of L)delete l.g;
+  return{base,iva:r2(total-base),ivaPct:DB.cfg.iva,total,cuenta:r2(cuenta||0),pagar:r2(total-(cuenta||0))};
+}
 function facTipo(it,total){ // {tipo:'completa'|'simplificada', obliga:true si tiene que ser completa, falta:[...], motivo}
   const c=it.cli||{},falta=facDatosFalta(c),prof=!!c.prof||esCIF(c.dni);
   const obliga=prof||total>FAC_LIM;
@@ -33,11 +39,11 @@ function facTipo(it,total){ // {tipo:'completa'|'simplificada', obliga:true si t
   return{tipo:falta.length?'simplificada':'completa',obliga:false,falta,motivo:falta.length?'faltan datos del cliente para la completa':'datos del cliente completos'};
 }
 function facBorrador(it,opt={}){
-  const L=facLineas(it,opt.alm!==false),cu=it.op.revPago&&L.length?num(it.op.rev):0,k=facCalc(L,cu),t=facTipo(it,k.total),e=DB.cfg.empresa;
+  const L=facLineas(it,opt.alm!==false),cu=it.op.revPago&&L.length?r2(num(it.op.rev)+webIda(it)):0,k=facCalc(L,cu),t=facTipo(it,k.total),e=DB.cfg.empresa;
   return{serie:t.tipo==='completa'?'F':'FS',tipo:t.tipo,num:'',fecha:today(),fOper:opt.fOper||it.fEntrega||today(),pago:opt.pago||'',
     emisor:{nombre:e.nombre,cif:e.cif,dir:e.dir,cp:e.cp},cliente:{nombre:it.cli.nombre,nif:it.cli.dni,dtipo:it.cli.dtipo||'nif',dom:it.cli.dom,cp:it.cli.cp},
     garExt:it.garExt?{...it.garExt}:null,entrada:it.code,aparato:apTxt(it.ap)+(it.ap.nserie?' · S/N '+it.ap.nserie:''),
-    lineas:L,...k,cuentaTxt:cu?'Pagado a cuenta al dejar el aparato ('+fd(it.fRec)+')':'',_t:t};
+    lineas:L,...k,cuentaTxt:cu?(it.web?'Pagado a cuenta en la web ('+fd(it.web.fPago)+')':'Pagado a cuenta al dejar el aparato ('+fd(it.fRec)+')'):'',_t:t};
 }
 const FAC_TIT={completa:'FACTURA',simplificada:'FACTURA SIMPLIFICADA',rectificativa:'FACTURA RECTIFICATIVA'};
 function facDoc(f,borrador){
@@ -77,7 +83,7 @@ function facCard(it){
     if(!bor.lineas.length)nueva=`<p class="note">${garCubre(it)==='si'?'Reparación en garantía cubierta: no se factura.':'Nada que facturar todavía: el presupuesto no está aceptado o no tiene líneas, y no hay revisión cobrada.'}</p>`;
     else{
       const bloq=t.obliga&&t.falta.length;
-      nueva=`<div class="grid">${F('fa_fOper','Fecha de la operación (recogida)',it.fEntrega||today(),'type="date"')}${S('fa_pago','Forma de pago','Efectivo',[['Efectivo','Efectivo'],['Tarjeta','Tarjeta'],['Transferencia','Transferencia']])}</div>
+      nueva=`<div class="grid">${F('fa_fOper','Fecha de la operación (recogida)',it.fEntrega||today(),'type="date"')}${S('fa_pago','Forma de pago',envPrevio(it)?ENV_PAGO:'Efectivo',[...(envPrevio(it)?[[ENV_PAGO,ENV_PAGO]]:[]),['Efectivo','Efectivo'],['Tarjeta','Tarjeta'],['Transferencia','Transferencia']])}</div>
       ${almacenaje(it).importe>0?C('fa_alm','Incluir almacenaje ('+eur(almacenaje(it).importe)+')',true):''}
       ${!it.op?.presu&&num(it.op.renuncia)&&bor.total>num(it.op.renuncia)?`<div class="warn">El importe (${eur(bor.total)}) supera lo que el cliente autorizó sin presupuesto (${eur(num(it.op.renuncia))}). Necesitas su conformidad antes de cobrarle la diferencia.</div>`:''}
       <p style="margin:10px 0 4px">Se hará una <b>${t.tipo==='completa'?'factura completa':'factura simplificada'}</b> de <b>${eur(bor.total)}</b>${bor.cuenta?' (pagado a cuenta '+eur(bor.cuenta)+', a pagar '+eur(bor.pagar)+')':''}. <span class="note">${esc(t.motivo)}</span></p>

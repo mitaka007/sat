@@ -11,6 +11,7 @@ App del taller de ELDOMTECS, S.L.: entradas, resguardos, etiquetas, presupuestos
 | `js/mod-facturas.js` | Módulo Facturas |
 | `js/mod-usados.js` | Módulo Usados: compra y venta (REBU) |
 | `js/mod-gastos.js` | Módulo Gastos: justificantes y trimestre (303, 115, 111) |
+| `js/mod-recogidas.js` | Recogidas pagadas en masmasters.es, envío de vuelta y aparatos que el cliente no quiere o vende |
 | `js/mod-historial.js` | Historial de facturas antiguas (importación de Contasimple) |
 | `js/mod-seguridad.js` | Seguridad: dispositivos, borrado remoto, PIN y cifrado local |
 | `js/mod-datos.js` | Datos importantes: teléfonos, cuentas… cifrados con la contraseña del Modo Dios |
@@ -26,6 +27,8 @@ App del taller de ELDOMTECS, S.L.: entradas, resguardos, etiquetas, presupuestos
 | `manifest.webmanifest` | Permite instalar la app en móviles y ordenadores |
 | `icon-192.png`, `icon-512.png` | Iconos de la app |
 | `supabase.sql` | Script para crear la base de datos en Supabase (se ejecuta una vez) |
+| `recogidas.sql` | Script de las recogidas de la web (se ejecuta una vez, después de `supabase.sql`) |
+| `web-recogidas/` | Plugin de WordPress para masmasters.es: formulario, pago y envío a la app |
 | `LEEME.md` | Este archivo |
 
 Los datos de clientes **no** están en este repositorio: se guardan en cada aparato y en el proyecto de Supabase (servidores en la UE).

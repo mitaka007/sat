@@ -166,6 +166,7 @@ async function sync(){
     try{if(await syncUsados())ch=true;usadosErr=''}catch(e){console.log(e);usadosErr=/sat_usados|relation|schema/i.test(String(e?.message||e))?'Falta la tabla de usados en Supabase: ejecuta el supabase.sql nuevo.':'Usados: no se pudo sincronizar ('+(e?.message||e)+')'}
     try{if(await syncHist())ch=true;histErr=''}catch(e){console.log(e);histErr=/sat_hist|relation|schema/i.test(String(e?.message||e))?'Falta la tabla del historial en Supabase: ejecuta el supabase.sql nuevo.':'Historial: no se pudo sincronizar ('+(e?.message||e)+')'}
     try{if(await syncGastos())ch=true;gastosErr=''}catch(e){console.log(e);gastosErr=/sat_gastos|relation|schema/i.test(String(e?.message||e))?'Falta la tabla de gastos en Supabase: ejecuta el supabase.sql nuevo.':'Gastos: no se pudo sincronizar ('+(e?.message||e)+')'}
+    try{if(await syncRecogidas())ch=true;recogErr=''}catch(e){console.log(e);recogErr=/sat_recogidas|relation|schema/i.test(String(e?.message||e))?'Falta la tabla de recogidas en Supabase: ejecuta recogidas.sql.':'Recogidas: no se pudo sincronizar ('+(e?.message||e)+')'}
     await guardarDB();
     lastSyncT=new Date();cloudMsg='';if(ch||pendRender)softRender();
   }catch(e){
@@ -180,7 +181,7 @@ async function sync(){
 function softRender(){
   const a=document.activeElement;
   if(a&&a.closest('#main')&&a.matches('input,textarea,select')){pendRender=true;return}
-  if($('#dlg').open||view==='cartel'||view==='usadoNuevo'||view==='gasto'||view==='hist'||view==='datos'||(view==='usado'&&V('uc_precio'))){pendRender=true;return}
+  if($('#dlg').open||(view==='recog'&&rcSinGuardar())||view==='cartel'||view==='usadoNuevo'||view==='gasto'||view==='hist'||view==='datos'||(view==='usado'&&V('uc_precio'))){pendRender=true;return}
   pendRender=false;render();
 }
 async function cloudConnect(){
@@ -351,6 +352,7 @@ function render(){setTimeout(pendPintarN,0);{const vr=document.getElementById("v
   else if(view==='control')m.innerHTML=vControl();
   else if(view==='usados')m.innerHTML=vUsados();
   else if(view==='gastos')m.innerHTML=vGastos();
+  else if(view==='recog')m.innerHTML=vRecogidas();
   else if(view==='hist')m.innerHTML=vHist();
   else if(view==='datos')m.innerHTML=typeof vDatos==='function'?vDatos():'';
   else if(view==='gasto'){m.innerHTML=vGasto();gAviso();gDocsPintar()}
@@ -446,6 +448,7 @@ function pasoSiguiente(it){
   if(!it)return null;
   const p=it.presu||{lineas:[]},sent=(p.envios||[]).length,ac=it.acept?.estado,sinP=!it.op?.presu;
   if(it.op?.recPend&&!it.fEntrega)return{col:'tra',k:'recog',sel:'button[data-act=recogido]',txt:'Ve a recoger el aparato a casa del cliente y pulsa «Recogido ✔»'};
+  if(it.salida&&!it.fEntrega)return salPaso(it);
   if(garCubre(it)==='si'&&!it.fRep&&!it.fAviso&&!it.fEntrega)return{col:'rep',k:'rep',sel:'button[data-act=repHoy]',txt:'Garantía cubierta: repara y pulsa «Reparado hoy»'};
   if(!sinP&&!sent&&ac!=='si'&&ac!=='no'){
     if(!(p.lineas||[]).length||!p.fecha)return{col:'pre',k:'pre1',sel:'button[data-add=mo]',txt:'Prepara el presupuesto: añade mano de obra y repuestos (o una plantilla) y pulsa «Guardar presupuesto»'};
@@ -456,6 +459,7 @@ function pasoSiguiente(it){
     if(it.piezas?.on)return{col:'rep',k:'pz',sel:'#pz_on',txt:'Esperando piezas: cuando lleguen, desmarca la casilla y repara'};
     return{col:'rep',k:'rep',sel:'button[data-act=repHoy]',txt:'Repara el aparato y pulsa «Reparado hoy»'};
   }
+  if(!it.fEntrega&&it.op?.trVuelta&&(it.web||it.envio))return envPaso(it);
   if(!it.fAviso&&!it.fEntrega)return{col:'avi',k:'avi',sel:'button[data-act=avisoWa]',txt:'Avisa al cliente de que puede pasar a recogerlo'};
   if(!it.fEntrega&&it.op?.trVuelta&&it.fAviso)return{col:'tra',k:'entr',sel:'button[data-act=entregarFac]',txt:'Lleva el aparato a casa del cliente y pulsa «Entregar y facturar»'};
   if(!it.fEntrega)return{col:'rec',k:'rec',sel:'button[data-act=entregarFac]',txt:'Cuando venga el cliente: «Entregar y facturar»'};
@@ -515,8 +519,11 @@ function vBoard(){
 let cajaDia=null;
 function cajaMovs(d){const M=[];
   for(const it of DB.items){if(it.deleted)continue;
-    if(it.fRec===d&&num(it.op?.rev)>0&&it.op?.revPago&&it.op.revPago!=='no')M.push({t:'Revisión a cuenta · '+it.code,pago:/tarj/i.test(it.op.revPago)?'Tarjeta':/trans/i.test(it.op.revPago)?'Transferencia':'Efectivo',imp:num(it.op.rev),id:it.id});
-    for(const f of it.facturas||[])if(f.fecha===d&&f.num)M.push({t:'Factura '+f.num+' · '+(f.cliente?.nombre||it.cli?.nombre||''),pago:f.pago||'Efectivo',imp:f.pagar!=null&&f.pagar!==''?num(f.pagar):r2(num(f.total)-num(f.cuenta||0)),id:it.id})}
+    if((it.web?.fPago||it.fRec)===d&&num(it.op?.rev)>0&&it.op?.revPago&&it.op.revPago!=='no')M.push({t:(it.web?'Recogida web pagada · ':'Revisión a cuenta · ')+it.code,pago:/tarj/i.test(it.op.revPago)?'Tarjeta':/trans/i.test(it.op.revPago)?'Transferencia':'Efectivo',imp:r2(num(it.op.rev)+webIda(it)),id:it.id});
+    for(const c of it.cobros||[])if(c.fecha===d)M.push({t:'Pago web antes del envío · '+it.code,pago:c.medio==='transferencia'?'Transferencia':'Tarjeta',imp:num(c.importe),id:it.id});
+    if(it.envio?.transf?.fecha===d)M.push({t:'Transferencia antes del envío · '+it.code,pago:'Transferencia',imp:num(it.envio.transf.importe),id:it.id});
+    for(const f of it.facturas||[])if(f.fecha===d&&f.num&&f.pago!==ENV_PAGO)M.push({t:'Factura '+f.num+' · '+(f.cliente?.nombre||it.cli?.nombre||''),pago:f.pago||'Efectivo',imp:f.pagar!=null&&f.pagar!==''?num(f.pagar):r2(num(f.total)-num(f.cuenta||0)),id:it.id})}
+  for(const w of DB.recog||[])if(!w.itemId&&!w.anulada&&w.fPago===d)M.push({t:'Recogida web pagada · pedido '+w.pedido,pago:/trans/i.test(w.medio)?'Transferencia':'Tarjeta',imp:r2(num(w.rev)+num(w.ida))});
   if(typeof USD==='function')for(const u of USD()){
     for(const f of u.facturas||[])if(f.fecha===d&&f.num)M.push({t:'Venta usado '+f.num,pago:f.pago||'Efectivo',imp:num(f.total)});
     if(u.compra?.fecha===d&&num(u.compra.precio)>0)M.push({t:'Compra de usado',pago:u.compra.pago||'Efectivo',imp:-num(u.compra.precio)})}
@@ -550,6 +557,7 @@ function pendGrupos(){
   const ps=new Map(V2.map(i=>[i.id,pasoSiguiente(i)]));
   add('atr','🔴 Atrasadas',V2.map(i=>[i,typeof retraso==='function'?retraso(i):null]).filter(([,r])=>r&&!r.pz&&r.nivel&&r.nivel!=='ok').sort((a,b)=>b[1].dias-a[1].dias).map(([i,r])=>[i,(r.nivel==='vencido'?'⛔ ':'⏳ ')+r.dias+' días en el taller']));
   add('tra','🚚 Recogidas y entregas',V2.filter(i=>ps.get(i.id)?.col==='tra').sort((a,b)=>(a.op?.trFecha||'9').localeCompare(b.op?.trFecha||'9')).map(i=>[i,(ps.get(i.id).k==='recog'?'Recoger':'Entregar')+(i.op?.trFecha?' el '+fd(i.op.trFecha):'')+' · '+(i.cli.dom||'')]));
+  {const w=rcAbiertas();if(w.length)G.push({k:'web',t:'🚚 Recogidas de la web',L:w.map(x=>[null,`${x.cli.nombre} · Thermomix ${x.modelo} · ${RC_EST[rcEstado(x)]}${x.fPrev&&!x.fRecog?' para el '+fd(x.fPrev):''}`])})}
   add('rep','🔧 Por reparar',V2.filter(i=>ps.get(i.id)?.k==='rep').map(i=>[i,'Aceptado'+(i.acept?.fecha?' el '+fd(i.acept.fecha):'')]));
   add('pz','📦 Esperando piezas',V2.filter(i=>ps.get(i.id)?.k==='pz').map(i=>[i,(i.piezas?.nota||'pieza')+' · desde '+fd(i.piezas?.desde)]));
   add('esp','💬 Presupuestos sin respuesta',V2.filter(i=>ps.get(i.id)?.col==='esp').map(i=>{const e=(i.presu?.envios||[]).at(-1);return[i,'Enviado '+(e?.f?('hace '+diffD(String(e.f).slice(0,10),today())+' días'):'')]}));
@@ -564,13 +572,13 @@ function pendPintarN(){const n=$('#pendN');if(!n||!DB)return;try{const t=pendTot
 function pendAbrir(){const G=pendGrupos();document.querySelector('.pend-ov')?.remove();
   const ov=document.createElement('div');ov.className='pend-ov';
   ov.innerHTML=`<div class="pend-sh"><div style="display:flex;align-items:center;gap:8px"><h2 style="margin:0;flex:1">📋 Pendiente</h2><button class="btn" data-pend="hoy">No mostrar hoy</button><button class="btn p" data-pend="luego">Luego</button></div>
-  ${G.length?G.map(g=>`<details${['atr','tra','fis','rep'].includes(g.k)?' open':''}><summary>${g.t} · ${g.k==='fis'?1:g.L.length}</summary>${g.L.map(([i,txt])=>i?`<a href="#" class="pi" data-popen="${i.id}"><b>${esc(i.code)}</b> · ${esc(i.cli.nombre||'—')} · ${esc(apTxt(i.ap))}<br><span class="note">${esc(txt)}</span></a>`:`<a href="#" class="pi" data-pgo="gastos"><span>${esc(txt)}</span></a>`).join('')}</details>`).join(''):'<p>No hay nada pendiente ✓</p>'}</div>`;
+  ${G.length?G.map(g=>`<details${['atr','tra','web','fis','rep'].includes(g.k)?' open':''}><summary>${g.t} · ${g.k==='fis'?1:g.L.length}</summary>${g.L.map(([i,txt])=>i?`<a href="#" class="pi" data-popen="${i.id}"><b>${esc(i.code)}</b> · ${esc(i.cli.nombre||'—')} · ${esc(apTxt(i.ap))}<br><span class="note">${esc(txt)}</span></a>`:`<a href="#" class="pi" data-pgo="${g.k==='web'?'recog':'gastos'}"><span>${esc(txt)}</span></a>`).join('')}</details>`).join(''):'<p>No hay nada pendiente ✓</p>'}</div>`;
   document.body.appendChild(ov);
   ov.addEventListener('click',e=>{const a=e.target.closest('[data-popen],[data-pgo],[data-pend]');
     if(e.target===ov){ov.remove();return}if(!a)return;e.preventDefault();
     if(a.dataset.pend==='hoy'){try{localStorage.setItem('pendNo',today())}catch(x){}ov.remove();return}
     if(a.dataset.pend==='luego'){ov.remove();return}
-    ov.remove();if(a.dataset.popen)go('ficha',a.dataset.popen);else if(a.dataset.pgo){if(typeof gastosAbrir==='function')gastosAbrir();else go(a.dataset.pgo)}})}
+    ov.remove();if(a.dataset.popen)go('ficha',a.dataset.popen);else if(a.dataset.pgo){if(a.dataset.pgo==='gastos'&&typeof gastosAbrir==='function')gastosAbrir();else go(a.dataset.pgo)}})}
 function pendAuto(){try{if(!matchMedia('(max-width:700px)').matches)return;if(localStorage.getItem('pendNo')===today())return;
   const u=+localStorage.getItem('pendUlt')||0;if(Date.now()-u<3*3600e3)return;localStorage.setItem('pendUlt',Date.now())}catch(e){return}
   if(pendTotal(pendGrupos())>0)pendAbrir()}
@@ -667,6 +675,7 @@ async function trasEscanear(txt){
       [['salida','📦 Dar salida (entregar al cliente)'+(f?'':' y facturar'),'p'],['ficha','📄 Solo abrir la ficha']]);
     if(r==='salida')accion({act:'entregarFac'});
     return}
+  if(it.salida){toast(it.code+': '+SALN[it.salida.tipo]+'. No vuelve al cliente.');return}
   const hasta=garHasta(it),enGar=today()<=hasta;
   const msg=`${it.code} · ${it.cli.nombre||''} · ${ap}\nEntregado el ${fd(it.fEntrega)}${f?' · factura '+f.num:''}.\nGarantía hasta el ${fd(hasta)}: ${enGar?'✅ EN GARANTÍA':'❌ VENCIDA'}${vueltas?'\nYa ha vuelto '+vueltas+(vueltas>1?' veces':' vez')+' en garantía.':''}`;
   const ops=[['gar','🔁 Vuelve por reclamación: nueva entrada '+siguienteR(it),enGar?'p':'']];
@@ -945,13 +954,13 @@ function vFicha(it){
     <div class="grid" style="margin-top:10px">${S('g_cubre','Diagnóstico de garantía',garCubre(it),[['','Pendiente de diagnóstico'],['si','Cubierta: se repara gratis'],['no','No cubierta: presupuesto normal']])}
     <label class="w2">Motivo (obligatorio si no está cubierta: otra avería, golpe, mal uso, manipulado…)<textarea id="g_motivo">${esc(it.garantia.motivo)}</textarea></label></div>
     <div class="bar" style="margin-top:8px"><button class="btn p" data-act="garGuardar">Guardar diagnóstico</button>${garCubre(it)==='no'?'<button class="btn wa" data-act="garAvisoWa">Avisar por WhatsApp de que no está cubierta</button>':''}</div></div>`:''}
-  ${!it.garantia&&it.fEntrega?`<div class="bar card"><span>Recogido el <b>${fd(it.fEntrega)}</b> · garantía hasta el <b>${fd(garHasta(it))}</b>${today()>garHasta(it)?' <span class="alm">(vencida)</span>':''}</span><span class="sp"></span><button class="btn" data-act="garNueva">↩ Vuelve en garantía (${esc(siguienteR(it))})</button></div>`:''}
+  ${!it.garantia&&it.fEntrega&&!it.salida?`<div class="bar card"><span>Recogido el <b>${fd(it.fEntrega)}</b> · garantía hasta el <b>${fd(garHasta(it))}</b>${today()>garHasta(it)?' <span class="alm">(vencida)</span>':''}</span><span class="sp"></span><button class="btn" data-act="garNueva">↩ Vuelve en garantía (${esc(siguienteR(it))})</button></div>`:''}
   ${a.importe?`<div class="warn">Almacenaje: ${a.dias} días × ${eur(a.rate)} = <b>${eur(a.importe)}</b> (aviso del ${fd(it.fAviso)}).</div>`:''}
   <div class="card"><dl class="kv">
     ${dl('Recibido',fd(it.fRec)+(persona(it.recibe)?' · por '+persona(it.recibe).nombre:''))}${(p=>p?dl('Plazo',(p.nivel==='vencido'?'⛔ ':p.nivel==='pronto'?'⏳ ':'')+plazoTxt(p)):'')(plazoPresu(it))}${(r=>{const t=retEtq(r);return t?'<dt>Atención</dt><dd>'+t+'</dd>':''})(retraso(it))}${dl('Cliente',it.cli.nombre)}${dl('Teléfono',[it.cli.tel,it.cli.tel2].filter(Boolean).join(' · '))}${dl('Email',it.cli.email)}
     ${dl('Aparato',apTxt(it.ap))}${dl('Nº de serie',it.ap.nserie)}${dl('Accesorios',it.ap.acc)}
     ${dl('Estado visible',it.ap.estado)}${it.ap.manip==='si'?'<dt>Manipulado</dt><dd><b>Sí, abierto o manipulado antes</b></dd>':''}${dl('Avería indicada',it.ap.averia)}
-    ${dl('Revisión',it.op.revPago?eur(num(it.op.rev))+' pagada ('+it.op.revPago+')':'No pagada')}${dl('Renuncia presupuesto',it.op.renuncia?'Autoriza hasta '+eur(num(it.op.renuncia)):'')}${dl('Transporte',transpL(it).map(x=>(x.k==='ida'?'recogida':'entrega')+' '+eur(x.imp)).join(' · '))}
+    ${dl('Revisión',it.op.revPago?eur(num(it.op.rev))+' pagada ('+it.op.revPago+')':'No pagada')}${dl('Renuncia presupuesto',it.op.renuncia?'Autoriza hasta '+eur(num(it.op.renuncia)):'')}${dl('Transporte',transpL(it).map(x=>(x.k==='ida'?'recogida':'entrega')+' '+eur(x.imp)+(x.k==='ida'&&webIda(it)?' (ya pagada en la web)':'')).join(' · '))}${it.web?dl('Recogida web','Pedido '+it.web.pedido+[it.web.transp,it.web.seg].filter(Boolean).map(x=>' · '+x).join('')):''}
   </dl>
   ${it.firmaPend?`<div class="warn" style="margin-top:10px">⏳ Esperando la firma de ${FIRN[it.firmaPend.tipo]} en el móvil del taller… <button class="btn" data-act="firmaCancel">Anular</button></div>`:''}
   <div class="sigrow">${sigOk(it.firma)?`<img class="sigimg" src="${esc(it.firma.img)}" alt="Firma del cliente"><span class="note">Firmado el ${fdt(it.firma.t)}</span><button class="btn" data-act="firmaR">Volver a firmar</button><button class="btn d" data-act="firmaRdel">Borrar firma</button>`
@@ -999,7 +1008,7 @@ function vFicha(it){
     ${it.fAviso&&!it.fEntrega&&a.faltan!==undefined?`<p class="note">Almacenaje a partir del ${fd(addD(it.fAviso,31))} (${a.faltan} días).</p>`:''}
   </div>
   ${respCard(it)}
-  ${it.serie==='M'?msCard(it):facCard(it)}
+  ${it.serie==='M'?msCard(it):facCard(it)+salCard(it)+envCard(it)}
   <div class="card"><h3>Historial<button class="hl" data-help="historial" aria-label="Ayuda">?</button></h3>
     ${(it.hist||[]).length?`<ol class="hist">${(it.hist||[]).slice().reverse().map(h=>{const d=new Date(h.t);return `<li><span>${pad(d.getDate())}/${pad(d.getMonth()+1)} ${pad(d.getHours())}:${pad(d.getMinutes())}</span><b>${esc(h.a)}</b><small>${esc(h.u)}</small></li>`}).join('')}</ol>`:'<p class="note">Sin cambios registrados.</p>'}
   </div>`;
@@ -1023,8 +1032,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v47',APP_FECHA='17/12/2026';
+const APP_VER='v48',APP_FECHA='26/12/2026';
 const NOVEDADES=[
+ ['v48','26/12/2026',['🚚 Recogidas de la web: cuando un cliente paga la recogida en masmasters.es aparece sola en la pestaña «Recogidas», con sus datos, la avería y la foto. Se apuntan el transportista, el nº de seguimiento y las fechas, y se puede avisar al cliente por WhatsApp.','Al llegar la máquina, «✔ Recibido en el taller» crea la entrada TM con todos los datos. Lo pagado en la web (revisión y recogida) sale descontado en el presupuesto y en la factura, y cuenta en la Caja el día del pago.','📦 Envío de vuelta, se repare o no: tarjeta «Envío al cliente» en la ficha con el cobro previo (enlace de pago con tarjeta o transferencia), etiqueta de envío de 100 × 150 mm, aviso al transportista, seguimiento y confirmación del cliente al recibirlo.','♻️ Presupuesto rechazado y el cliente no quiere el aparato de vuelta, o lo vende al taller para piezas: se elige en la ficha, el cliente lo acepta por escrito (enlace o firma en pantalla) y la entrada se cierra sin envío. Si lo vende, el documento de compra sale ya relleno en «Usados».']],
  ['v47','23/12/2026',['📅 Resúmenes anuales en Gastos (abajo del todo): modelo 390 (IVA del año por tipos, deducible y resultado de cada trimestre), 180 (retenciones del alquiler por arrendador), 190 (retenciones de profesionales) y 347 (clientes y proveedores de más de 3.005,06 € con el reparto por trimestres). Se descarga en Excel / CSV para presentar o enviar al asesor.']],
  ['v46','23/12/2026',['📋 Panel «Pendiente»: en el móvil aparece solo al abrir la app (como mucho cada 3 horas) con lo que hay por hacer: atrasadas, recogidas y entregas, por reparar, esperando piezas, presupuestos sin respuesta, por presupuestar, reparados sin avisar, avisados sin recoger e impuestos que vencen en 15 días o menos. Toca una línea para abrir la ficha. Arriba, el botón 📋 con el número lo abre en cualquier aparato.','🚚 Recogidas y entregas: nueva columna en el Tablero. En la entrada, marca «El aparato aún NO está en el taller» y pon la fecha prevista; en la ficha, «✔ Recogido» lo pasa a «Por presupuestar». Los reparados con entrega a domicilio aparecen ahí para llevarlos. Las tarjetas con transporte llevan 🚚.','💶 Caja: nueva pestaña con lo cobrado cada día por efectivo, tarjeta y transferencia (revisiones a cuenta, facturas, ventas y compras de usados) y cierre de caja con el efectivo contado y la diferencia. Se puede imprimir.','«Entregar y facturar» pregunta ahora cómo ha pagado el cliente (efectivo, tarjeta o transferencia) antes de emitir la factura.']],
  ['v45.6','22/12/2026',['Entradas MS (manual) privadas: solo se ven en Modo Dios (no salen en Entradas, Tablero, avisos, escáner ni búsquedas de clientes sin él). Tienen un cuadro de notas privadas cifradas y un botón para borrarlas del todo, también de la nube. Las MS no se facturan.','Al borrar cualquier entrada, su contenido se elimina también de la nube (antes solo se marcaba como borrada).']],
@@ -1404,7 +1414,7 @@ function resumenMes(){
   const decid=DB.items.filter(i=>(i.acept?.fecha||'').slice(0,7)===m&&(i.acept.estado==='si'||i.acept.estado==='no')&&garCubre(i)!=='si');
   const si=decid.filter(i=>i.acept.estado==='si'),no=decid.length-si.length;
   const sum=a=>a.reduce((t,i)=>t+calcA(i).total,0);
-  const rec=DB.items.filter(i=>(i.fEntrega||'').slice(0,7)===m);
+  const rec=DB.items.filter(i=>(i.fEntrega||'').slice(0,7)===m&&!i.salida);
   const pendRec=DB.items.filter(i=>i.fAviso&&!i.fEntrega),alm=pendRec.filter(i=>almacenaje(i).importe>0);
   const gar=ent.filter(i=>i.garantia).length,porSerie=k=>ent.filter(i=>i.serie===k).length;
   const pct=decid.length?Math.round(si.length*100/decid.length)+' %':'—';
@@ -1710,7 +1720,7 @@ function presuDoc(it){
   <table class="totp"><tr><td>Base</td><td class="n">${eur(k.base)}</td></tr>${k.bon?`<tr><td>Bonificación ${k.bonPct} % en mano de obra (${esc(bonTxt)})</td><td class="n">−${eur(k.bon)}</td></tr>`:''}
   <tr><td>IVA ${k.ivaPct} %</td><td class="n">${eur(k.iva)}</td></tr><tr class="b"><td>TOTAL IVA incluido</td><td class="n">${eur(k.total)}</td></tr>
   ${transpTot(it)&&garCubre(it)!=='si'?transpL(it).map(x=>`<tr><td>${x.t} (IVA incl.)</td><td class="n">${eur(x.imp)}</td></tr>`).join('')+`<tr class="b"><td>TOTAL con transporte</td><td class="n">${eur(r2(k.total+transpTot(it)))}</td></tr>`:''}
-  ${k.cuenta?`<tr><td>Revisión ya abonada</td><td class="n">−${eur(k.cuenta)}</td></tr><tr><td><b>Pendiente de pago</b></td><td class="n"><b>${eur(r2(k.pend+(garCubre(it)!=='si'?transpTot(it):0)))}</b></td></tr>`:''}
+  ${k.cuenta?`<tr><td>${webIda(it)?'Revisión y recogida ya abonadas':'Revisión ya abonada'}</td><td class="n">−${eur(r2(k.cuenta+webIda(it)))}</td></tr><tr><td><b>Pendiente de pago</b></td><td class="n"><b>${eur(r2(k.pend+(garCubre(it)!=='si'?transpTot(it)-webIda(it):0)))}</b></td></tr>`:''}
   ${oferta?`<tr class="b"><td>Si acepta hasta el ${fd(bonLimite(it))}: bonificación ${Cn.bonPct} % en mano de obra (−${eur(Cn.bon)} + IVA)</td><td class="n">${eur(Cn.total)}</td></tr>${Cn.cuenta?`<tr><td>Pendiente de pago con bonificación</td><td class="n">${eur(Cn.pend)}</td></tr>`:''}`:''}</table></div>
   <div class="cond"><b>Fecha prevista de entrega del aparato reparado:</b> ${fd(p.fEnt)||'a confirmar'}.<br>
   <b>Validez del presupuesto:</b> ${DB.cfg.validez} días, hasta el ${fd(val)}.<br>
