@@ -17,7 +17,7 @@ function facLineas(it,conAlm){
   }else if(num(it.op.rev)>0&&ac!=='si'){
     const g=num(it.op.rev),b=r2(g/iva);L.push({g,desc:'Revisión y elaboración de presupuesto'+(ac==='no'?' (presupuesto no aceptado)':''),cant:1,ud:'',precio:b,imp:b});
   }
-  if(it.garExt&&(ac==='si'||sinPresu)&&L.length){const g=num(it.garExt.precio),b=r2(g/iva);L.push({g,desc:'Ampliación de garantía comercial: +'+it.garExt.meses+' meses (total '+(GAR_MESES+num(it.garExt.meses))+' meses desde la recogida)',cant:1,ud:'',precio:b,imp:b})}
+  if(it.garExt&&(ac==='si'||sinPresu)&&L.length){const g=num(it.garExt.precio),b=r2(g/iva);L.push({g,desc:'Ampliación de garantía comercial: +'+it.garExt.meses+' meses (total '+(garMeses(it)+num(it.garExt.meses))+' meses desde la recogida)',cant:1,ud:'',precio:b,imp:b})}
   const a=almacenaje(it);
   if(conAlm&&a.importe>0){const g=a.importe,b=r2(g/iva);L.push({g,desc:'Almacenaje: '+a.dias+' días × '+eur(a.rate)+' (IVA incl.)',cant:1,ud:'',precio:b,imp:b})}
   for(const x of transpL(it)){const g=x.imp,b=r2(g/iva);L.push({g,desc:x.t,cant:1,ud:'',precio:b,imp:b})}
@@ -42,7 +42,7 @@ function facBorrador(it,opt={}){
   const L=facLineas(it,opt.alm!==false),cu=it.op.revPago&&L.length?r2(num(it.op.rev)+webIda(it)):0,k=facCalc(L,cu),t=facTipo(it,k.total),e=DB.cfg.empresa;
   return{serie:t.tipo==='completa'?'F':'FS',tipo:t.tipo,num:'',fecha:today(),fOper:opt.fOper||it.fEntrega||today(),pago:opt.pago||'',
     emisor:{nombre:e.nombre,cif:e.cif,dir:e.dir,cp:e.cp},cliente:{nombre:it.cli.nombre,nif:it.cli.dni,dtipo:it.cli.dtipo||'nif',dom:it.cli.dom,cp:it.cli.cp},
-    garExt:it.garExt?{...it.garExt}:null,entrada:it.code,aparato:apTxt(it.ap)+(it.ap.nserie?' · S/N '+it.ap.nserie:''),
+    garMeses:garMeses(it),garExt:it.garExt?{...it.garExt}:null,entrada:it.code,aparato:apTxt(it.ap)+(it.ap.nserie?' · S/N '+it.ap.nserie:''),
     lineas:L,...k,cuentaTxt:cu?(it.web?'Pagado a cuenta en la web ('+fd(it.web.fPago)+')':'Pagado a cuenta al dejar el aparato ('+fd(it.fRec)+')'):'',_t:t};
 }
 const FAC_TIT={completa:'FACTURA',simplificada:'FACTURA SIMPLIFICADA',rectificativa:'FACTURA RECTIFICATIVA'};
@@ -61,7 +61,7 @@ function facDoc(f,borrador){
   ${f.cuenta?`<tr><td>${esc(f.cuentaTxt)}</td><td class="n">−${eur(f.cuenta)}</td></tr><tr class="b"><td>Importe pagado al recoger</td><td class="n">${eur(f.pagar)}</td></tr>`:''}</table></div>
   ${f.pago?`<p>Forma de pago: <b>${esc(f.pago)}</b></p>`:''}
   ${typeof vfBloqueFactura==='function'?vfBloqueFactura(f):''}
-  <div class="pie">${neg?'':f.garExt?`<b>Garantía: ${GAR_MESES} meses legales + ${f.garExt.meses} meses de ampliación comercial contratada, en total hasta el ${fd(addM(f.fOper||f.fecha,GAR_MESES+num(f.garExt.meses)))}</b>, desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado. Garante: ${esc(e.nombre)}, ${esc(e.dir)}, ${esc(e.cp)}. Para usarla, presente esta factura en nuestro taller. La ampliación es una garantía comercial adicional y no afecta a sus derechos legales de garantía, que son independientes y gratuitos.<br>`:'Garantía de la reparación: 3 meses desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado.<br>'}${esc(e.nombre)} · NIF ${esc(e.cif)}. Los datos del cliente se tratan según la información de protección de datos del resguardo de depósito.</div>
+  <div class="pie">${neg?'':f.garExt?`<b>Garantía: ${f.garMeses||3} meses + ${f.garExt.meses} meses de ampliación comercial contratada, en total hasta el ${fd(addM(f.fOper||f.fecha,(f.garMeses||3)+num(f.garExt.meses)))}</b>, desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado. Garante: ${esc(e.nombre)}, ${esc(e.dir)}, ${esc(e.cp)}. Para usarla, presente esta factura en nuestro taller. La ampliación es una garantía comercial adicional y no afecta a sus derechos legales de garantía, que son independientes y gratuitos.<br>`:'Garantía de la reparación: '+(f.garMeses||3)+' meses desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado.<br>'}${esc(e.nombre)} · NIF ${esc(e.cif)}. Los datos del cliente se tratan según la información de protección de datos del resguardo de depósito.</div>
   </div>`]};
 }
 function facTexto(f,pdf){
@@ -78,7 +78,7 @@ function facCard(it){
   const lista=fs.map((f,i)=>`<li style="margin:6px 0"><b>${esc(f.num)}</b> · ${FAC_TIT[f.tipo].toLowerCase()} · ${fd(f.fecha)} · <b>${eur(f.total)}</b>${f.anulada?' · <span class="alm">rectificada por '+esc(f.anulada)+'</span>':''}
     <div class="bar" style="margin-top:4px"><button class="btn" data-fac="${i}" data-fa="print">👁 Ver / imprimir</button><button class="btn wa" data-fac="${i}" data-fa="share">PDF / WhatsApp</button><button class="btn" data-fac="${i}" data-fa="mail">Email</button>${f.serie!=='FR'&&!f.anulada?`<button class="btn d" data-fac="${i}" data-fa="rect">Rectificar…</button>`:''}</div></li>`).join('');
   let nueva='';const gx=GX();
-  const gxBtn=garCubre(it)==='si'||it.garantia?'':it.garExt?`<div class="bar" style="margin:0 0 8px;align-items:center"><span>✅ <b>Garantía ampliada +${it.garExt.meses} meses</b> (${eur(it.garExt.precio)})${it.fEntrega?' · cubre hasta el '+fd(garHasta(it)):''}</span>${act?'':'<button class="btn" data-act="garExtQuitar">Quitar</button>'}</div>`:act?'':`<div class="bar" style="margin:0 0 8px"><button class="btn" data-act="garExt">➕ Ampliar garantía +${gx.meses} meses (${eur(gx.precio)})</button></div>`;
+  const gxBtn=garCubre(it)==='si'||it.garantia||usoProf(it)&&!it.garExt?'':it.garExt?`<div class="bar" style="margin:0 0 8px;align-items:center"><span>✅ <b>Garantía ampliada +${it.garExt.meses} meses</b> (${eur(it.garExt.precio)})${it.fEntrega?' · cubre hasta el '+fd(garHasta(it)):''}</span>${act?'':'<button class="btn" data-act="garExtQuitar">Quitar</button>'}</div>`:act?'':`<div class="bar" style="margin:0 0 8px"><button class="btn" data-act="garExt">➕ Ampliar garantía +${gx.meses} meses (${eur(gx.precio)})</button></div>`;
   if(!act){
     if(!bor.lineas.length)nueva=`<p class="note">${garCubre(it)==='si'?'Reparación en garantía cubierta: no se factura.':'Nada que facturar todavía: el presupuesto no está aceptado o no tiene líneas, y no hay revisión cobrada.'}</p>`;
     else{
