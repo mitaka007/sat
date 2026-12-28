@@ -382,6 +382,9 @@ function festivos(y){if(festCache[y])return festCache[y];
   for(const x of festLoc().split(/[\s,;]+/)){const m=x.match(/^(\d{1,2})\/(\d{1,2})$/);if(m)f.add(y+'-'+pad(+m[2])+'-'+pad(+m[1]))}
   return festCache[y]=f}
 const habil=s=>{const d=pd(s),w=d.getDay();return w>0&&w<6&&!festivos(d.getFullYear()).has(s)};
+function addHab(s,n){let d=s;while(n>0){d=addD(d,1);if(habil(d))n--}return d}
+const PRESU_VALIDEZ=30;
+const piensa=it=>it.acept?.estado==='piensa'&&!it.fRep&&!it.fEntrega;
 function habilesEntre(a,b){let n=0,d=a;while(d<b){d=addD(d,1);if(habil(d))n++}return n}
 function plazoPresu(it){ // null: no aplica · {usados, nivel:'ok'|'pronto'|'vencido'}
   if(!it.op?.presu||it.garantia||it.fEntrega||it.fAviso)return null;
@@ -518,7 +521,7 @@ function vBoard(){
   for(const it of DB.items){if(it.fEntrega||!msVer(it))continue;const st=pasoSiguiente(it);if(st&&G[st.col])G[st.col].push(it)}
   const card=it=>{const r=typeof retraso==='function'?retraso(it):null,pz=plazoPresu(it),a=almacenaje(it);
     const warn=r&&r.nivel!=='ok'?(r.nivel==='vencido'?'⛔ ':'⏳ ')+r.dias+' días':pz&&pz.nivel!=='ok'?(pz.nivel==='vencido'?'⛔ ':'⏳ ')+'presupuesto '+pz.usados+'/5':'';
-    return `<div class="bc" data-open="${it.id}" style="border-left-color:${REGC[regEstado(it)]}"><b>${esc(it.code)}</b>${it.piezas?.on?' 📦':''}${it.firmaPend?' ✍':''}${it.op?.trIda||it.op?.trVuelta?' 🚚':''}${(it.op?.recPend||(it.op?.trVuelta&&it.fAviso&&!it.fEntrega))&&it.op?.trFecha?' <span class="note">'+fd(it.op.trFecha)+'</span>':''}<br>${it.op?.recPend||(it.op?.trVuelta&&it.fAviso&&!it.fEntrega)?'<span class="note">'+esc([it.cli.dom,it.cli.cp].filter(Boolean).join(', '))+(it.cli.tel?' · '+esc(it.cli.tel):'')+'</span><br>':''}${esc(it.cli.nombre||'—')}<br><span class="note">${esc(apTxt(it.ap))}${warn?' · <b style="color:var(--warn)">'+warn+'</b>':''}${a.importe>0?' · almacenaje '+eur(a.importe):''}</span></div>`};
+    return `<div class="bc" data-open="${it.id}" style="border-left-color:${REGC[regEstado(it)]}"><b>${esc(it.code)}</b>${piensa(it)?` <span class="note" title="Se lo está pensando">🤔 ${fd(it.acept.llamar)}</span>`:''}${it.piezas?.on?' 📦':''}${it.firmaPend?' ✍':''}${it.op?.trIda||it.op?.trVuelta?' 🚚':''}${(it.op?.recPend||(it.op?.trVuelta&&it.fAviso&&!it.fEntrega))&&it.op?.trFecha?' <span class="note">'+fd(it.op.trFecha)+'</span>':''}<br>${it.op?.recPend||(it.op?.trVuelta&&it.fAviso&&!it.fEntrega)?'<span class="note">'+esc([it.cli.dom,it.cli.cp].filter(Boolean).join(', '))+(it.cli.tel?' · '+esc(it.cli.tel):'')+'</span><br>':''}${esc(it.cli.nombre||'—')}<br><span class="note">${esc(apTxt(it.ap))}${warn?' · <b style="color:var(--warn)">'+warn+'</b>':''}${a.importe>0?' · almacenaje '+eur(a.importe):''}</span></div>`};
   return `<h2>Tablero del taller<button class="hl" data-help="tablero" aria-label="Ayuda">?</button></h2>
   <div class="board">${COLS.map(([k,t])=>`<div class="col${G[k].length?'':' vacia'}"><h3><span>${t}</span><span class="note">${G[k].length}</span></h3>${G[k].sort((a,b)=>(a.fRec||'').localeCompare(b.fRec||'')).map(card).join('')||'<p class="note" style="margin:4px">—</p>'}</div>`).join('')}</div>`;
 }
@@ -563,12 +566,14 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-cj]'
 function pendGrupos(){
   const V2=DB.items.filter(i=>!i.deleted&&!i.fEntrega&&msVer(i)),G=[],add=(k,t,L)=>{if(L.length)G.push({k,t,L})};
   const ps=new Map(V2.map(i=>[i.id,pasoSiguiente(i)]));
+  const cad=i=>i.presu?.fecha&&diffD(i.presu.fecha,today())>PRESU_VALIDEZ?' · ⚠ presupuesto caducado ('+PRESU_VALIDEZ+' días)':'';
+  add('llam','📞 Llamar hoy',V2.filter(i=>piensa(i)&&i.acept.llamar&&i.acept.llamar<=today()).sort((a,b)=>a.acept.llamar.localeCompare(b.acept.llamar)).map(i=>[i,'Se lo está pensando'+(i.acept.llamar<today()?' · tocaba el '+fd(i.acept.llamar):'')+(i.cli.tel?' · '+i.cli.tel:'')+cad(i)]));
   add('atr','🔴 Atrasadas',V2.map(i=>[i,typeof retraso==='function'?retraso(i):null]).filter(([,r])=>r&&!r.pz&&r.nivel&&r.nivel!=='ok').sort((a,b)=>b[1].dias-a[1].dias).map(([i,r])=>[i,(r.nivel==='vencido'?'⛔ ':'⏳ ')+r.dias+' días en el taller']));
   add('tra','🚚 Recogidas y entregas',V2.filter(i=>ps.get(i.id)?.col==='tra').sort((a,b)=>(a.op?.trFecha||'9').localeCompare(b.op?.trFecha||'9')).map(i=>[i,(ps.get(i.id).k==='recog'?'Recoger':'Entregar')+(i.op?.trFecha?' el '+fd(i.op.trFecha):'')+' · '+(i.cli.dom||'')]));
   {const w=rcAbiertas();if(w.length)G.push({k:'web',t:'🚚 Recogidas de la web',L:w.map(x=>[null,`${x.cli.nombre} · Thermomix ${x.modelo} · ${RC_EST[rcEstado(x)]}${x.fPrev&&!x.fRecog?' para el '+fd(x.fPrev):''}`])})}
   add('rep','🔧 Por reparar',V2.filter(i=>ps.get(i.id)?.k==='rep').map(i=>[i,'Aceptado'+(i.acept?.fecha?' el '+fd(i.acept.fecha):'')]));
   add('pz','📦 Esperando piezas',V2.filter(i=>ps.get(i.id)?.k==='pz').map(i=>[i,(i.piezas?.nota||'pieza')+' · desde '+fd(i.piezas?.desde)]));
-  add('esp','💬 Presupuestos sin respuesta',V2.filter(i=>ps.get(i.id)?.col==='esp').map(i=>{const e=(i.presu?.envios||[]).at(-1);return[i,'Enviado '+(e?.f?('hace '+diffD(String(e.f).slice(0,10),today())+' días'):'')]}));
+  add('esp','💬 Presupuestos sin respuesta',V2.filter(i=>ps.get(i.id)?.col==='esp').map(i=>{const e=(i.presu?.envios||[]).at(-1);return[i,(piensa(i)?'🤔 Se lo piensa, llamar el '+fd(i.acept.llamar)+' · ':'')+'Enviado '+(e?.f?('hace '+diffD(String(e.f).slice(0,10),today())+' días'):'')+cad(i)]}));
   add('pre','📝 Por presupuestar',V2.filter(i=>ps.get(i.id)?.col==='pre').map(i=>{const pz=plazoPresu(i);return[i,pz&&pz.nivel!=='ok'?(pz.nivel==='vencido'?'⛔ ':'⏳ ')+'plazo '+pz.usados+'/5':'Recibido el '+fd(i.fRec)]}));
   add('avi','📣 Reparados sin avisar',V2.filter(i=>ps.get(i.id)?.col==='avi').map(i=>[i,'Reparado el '+fd(i.fRep)]));
   add('rec','🏠 Avisados sin recoger',V2.filter(i=>ps.get(i.id)?.col==='rec').map(i=>{const a=almacenaje(i);return[i,a.dias?'Almacenaje: '+a.dias+' días · '+eur(a.importe):'Avisado el '+fd(i.fAviso)+(a.faltan!=null&&a.faltan<=5?' · almacenaje en '+a.faltan+' días':'')]}));
@@ -580,7 +585,7 @@ function pendPintarN(){const n=$('#pendN');if(!n||!DB)return;try{const t=pendTot
 function pendAbrir(){const G=pendGrupos();document.querySelector('.pend-ov')?.remove();
   const ov=document.createElement('div');ov.className='pend-ov';
   ov.innerHTML=`<div class="pend-sh"><div style="display:flex;align-items:center;gap:8px"><h2 style="margin:0;flex:1">📋 Pendiente</h2><button class="btn" data-pend="hoy">No mostrar hoy</button><button class="btn p" data-pend="luego">Luego</button></div>
-  ${G.length?G.map(g=>`<details${['atr','tra','web','fis','rep'].includes(g.k)?' open':''}><summary>${g.t} · ${g.k==='fis'?1:g.L.length}</summary>${g.L.map(([i,txt])=>i?`<a href="#" class="pi" data-popen="${i.id}"><b>${esc(i.code)}</b> · ${esc(i.cli.nombre||'—')} · ${esc(apTxt(i.ap))}<br><span class="note">${esc(txt)}</span></a>`:`<a href="#" class="pi" data-pgo="${g.k==='web'?'recog':'gastos'}"><span>${esc(txt)}</span></a>`).join('')}</details>`).join(''):'<p>No hay nada pendiente ✓</p>'}</div>`;
+  ${G.length?G.map(g=>`<details${['llam','atr','tra','web','fis','rep'].includes(g.k)?' open':''}><summary>${g.t} · ${g.k==='fis'?1:g.L.length}</summary>${g.L.map(([i,txt])=>i?`<a href="#" class="pi" data-popen="${i.id}"><b>${esc(i.code)}</b> · ${esc(i.cli.nombre||'—')} · ${esc(apTxt(i.ap))}<br><span class="note">${esc(txt)}</span></a>`:`<a href="#" class="pi" data-pgo="${g.k==='web'?'recog':'gastos'}"><span>${esc(txt)}</span></a>`).join('')}</details>`).join(''):'<p>No hay nada pendiente ✓</p>'}</div>`;
   document.body.appendChild(ov);
   ov.addEventListener('click',e=>{const a=e.target.closest('[data-popen],[data-pgo],[data-pend]');
     if(e.target===ov){ov.remove();return}if(!a)return;e.preventDefault();
@@ -998,7 +1003,8 @@ function vFicha(it){
 
   <div class="card"><h3>Seguimiento<button class="hl" data-help="seguimiento" aria-label="Ayuda">?</button></h3>
     <div class="grid">
-      ${S('ac_estado','Respuesta del cliente',it.acept?.estado||'pend',[['pend','Pendiente'],['si','Aceptado'],['no','Rechazado']])}
+      ${S('ac_estado','Respuesta del cliente',it.acept?.estado||'pend',[['pend','Pendiente'],['piensa','Se lo está pensando'],['si','Aceptado'],['no','Rechazado']])}
+      ${F('ac_llamar','📞 Volver a llamar el',it.acept?.llamar||'','type="date" title="Si se lo está pensando: la app te lo recuerda ese día en 📋 Pendiente (por defecto, 3 días hábiles)"')}
       ${F('ac_fecha','Fecha de la respuesta',it.acept?.fecha||'','type="date"')}
       ${S('ac_medio','Medio de la aceptación',it.acept?.medio||'',[['','—'],['WhatsApp','Respuesta por WhatsApp'],['Email','Respuesta por email'],['Firma','Firma en el taller'],['Teléfono','Por teléfono (confirmar por escrito)']])}
       ${F('fRep','Fecha de reparación',it.fRep||'','type="date"')}
@@ -1043,7 +1049,7 @@ function totHTML(it){
 /* módulo control → js/mod-control.js */
 const APP_VER='v51',APP_FECHA='28/12/2026';
 const NOVEDADES=[
- ['v51','28/12/2026',['💬 WhatsApp: el recuadro explica cómo adjuntar el PDF (arrastrarlo desde ⬇ / Ctrl+J o 📎 → Documento) y se quita el botón de arrastrar, que WhatsApp no aceptaba. Si pulsas otra vez, el PDF no se descarga de nuevo: ya no salen copias (1), (2)…']],
+ ['v51','28/12/2026',['🤔 Nueva respuesta del cliente «Se lo está pensando», con fecha para volver a llamar (por defecto 3 días hábiles). Ese día sale arriba en 📋 Pendiente («📞 Llamar hoy») y la tarjeta del Tablero lleva 🤔. Aviso cuando el presupuesto pasa de 30 días (caducado).','💬 WhatsApp: el recuadro explica cómo adjuntar el PDF (arrastrarlo desde ⬇ / Ctrl+J o 📎 → Documento) y se quita el botón de arrastrar, que WhatsApp no aceptaba. Si pulsas otra vez, el PDF no se descarga de nuevo: ya no salen copias (1), (2)…']],
  ['v50','28/12/2026',['🛡 Garantía según cómo llega el aparato: 3 meses lo traído al taller, 6 meses lo recogido con el formulario de la web (uso doméstico) y 3 meses en uso profesional. Ampliación opcional hasta 12 meses por 60,50 € para todos menos uso profesional (+9 meses en taller, +6 en web). Lo entregado del 26 al 28/12/2026 conserva sus 6 meses y lo ya facturado conserva lo que pone su factura. El resguardo, la factura y las condiciones salen con el plazo que toca.']],
  ['v49','28/12/2026',['💬 «PDF / WhatsApp» abre ahora directamente el chat del cliente con su número y el mensaje ya escrito (resguardo, presupuesto y factura). El PDF se guarda en Descargas y sale un recuadro para arrastrarlo al chat; en el móvil se adjunta con 📎 → Documento. Si el cliente no tiene teléfono, sale el menú de compartir de siempre.']],
  ['v48','26/12/2026',['🚚 Recogidas de la web: cuando un cliente paga la recogida en masmasters.es aparece sola en la pestaña «Recogidas», con sus datos, la avería y la foto. Se apuntan el transportista, el nº de seguimiento y las fechas, y se puede avisar al cliente por WhatsApp.','Al llegar la máquina, «✔ Recibido en el taller» crea la entrada TM con todos los datos. Lo pagado en la web (revisión y recogida) sale descontado en el presupuesto y en la factura, y cuenta en la Caja el día del pago.','📦 Envío de vuelta, se repare o no: tarjeta «Envío al cliente» en la ficha con el cobro previo (enlace de pago con tarjeta o transferencia), etiqueta de envío de 100 × 150 mm, aviso al transportista, seguimiento y confirmación del cliente al recibirlo.','♻️ Presupuesto rechazado y el cliente no quiere el aparato de vuelta, o lo vende al taller para piezas: se elige en la ficha, el cliente lo acepta por escrito (enlace o firma en pantalla) y la entrada se cierra sin envío. Si lo vende, el documento de compra sale ya relleno en «Usados».','🛡 Garantía de la reparación: 6 meses para particulares, ampliable a 12 por 60,50 €; 3 meses en uso profesional o no doméstico, sin ampliación. Cambia en resguardos, presupuestos, facturas y respuestas. Lo entregado antes del 26/12/2026 conserva sus 3 meses.']],
@@ -1154,6 +1160,7 @@ function vHelp(){
     <div class="tip">El mensaje pide al cliente que responda «ACEPTO EL PRESUPUESTO nº». Esa respuesta escrita es su aceptación: guárdala en el chat o el correo.</div>
     <div class="ojo">Validez: ${c.validez} días. Si aparece otra avería después, haz un presupuesto nuevo y vuelve a pedir conformidad.</div>`)}
   ${sec('seguimiento','Seguimiento, aviso y almacenaje',`<ul>
+    <li><b>Si el cliente se lo piensa:</b> en «Respuesta del cliente» elige «Se lo está pensando» y la fecha de «📞 Volver a llamar el» (si la dejas vacía, 3 días hábiles). Ese día sale arriba en 📋 Pendiente, en «📞 Llamar hoy», y la tarjeta del Tablero lleva 🤔. Al llamar: Aceptado, Rechazado u otra vez «se lo piensa» con nueva fecha; cada llamada queda en el historial. El presupuesto vale ${PRESU_VALIDEZ} días: pasado ese plazo la app lo marca como caducado.</li>
     <li><b>Estados:</b> Pendiente de presupuesto (o Pendiente de reparar si no pidió presupuesto) → Presupuestado (solo cuando se ha dado al cliente: WhatsApp, email, PDF o «Dado en mano / por teléfono») → Aceptado o Rechazado → Reparado → Avisado: listo → Entregado. Cambian solos según lo que rellenas.</li>
     <li><b>Respuesta del cliente:</b> Aceptado o Rechazado, con fecha y medio (WhatsApp, email, firma o teléfono). Si acepta <b>por teléfono</b>, al guardar la app ofrece enviarle por WhatsApp una confirmación con el importe: así la aceptación queda por escrito.</li>
     <li><b>Reparado:</b> pulsa «✔ Reparado hoy» o pon la fecha de reparación.</li>
@@ -2165,16 +2172,19 @@ document.addEventListener('click',async e=>{
       if(a==='pShare'){await save();await enviarWa(it,'presu');break}
       await save();render();break}
     case'segGuardar':{
-      const prevMedio=it.acept?.medio||'';const prev={ac:it.acept?.estado||'pend',fa:it.fAviso||'',fe:it.fEntrega||'',fac:it.factura||'',no:it.notas||''};
-      it.acept={estado:V('ac_estado'),fecha:V('ac_fecha')||(V('ac_estado')!=='pend'?today():''),medio:V('ac_medio')};
+      let ev0='';const prevMedio=it.acept?.medio||'';const prev={ac:it.acept?.estado||'pend',fa:it.fAviso||'',fe:it.fEntrega||'',fac:it.factura||'',no:it.notas||''};
+      const prevLl=it.acept?.llamar||'',ll=V('ac_llamar');
+      it.acept={estado:V('ac_estado'),fecha:V('ac_fecha')||(!['pend','piensa'].includes(V('ac_estado'))?today():''),medio:V('ac_medio')};
+      if(it.acept.estado==='piensa'){it.acept.llamar=ll&&ll>today()?ll:addHab(today(),3);
+        if(prev.ac==='piensa'&&prevLl!==it.acept.llamar)ev0='📞 Llamado: se lo sigue pensando. Volver a llamar el '+fd(it.acept.llamar)}
       const prevRep=it.fRep||'',prevPz=!!it.piezas?.on;
       it.fRep=V('fRep');it.fAviso=V('fAviso');it.fEntrega=V('fEntrega');it.factura=V('factura');it.notas=V('notas');
       const pzOn=V('pz_on');it.piezas=it.piezas||{};it.piezas.nota=V('pz_nota');
-      const ev=[];
+      const ev=[];if(ev0)ev.push(ev0);
       if(pzOn&&!prevPz){it.piezas.on=true;it.piezas.desde=today();delete it.piezas.hasta;ev.push('Esperando piezas'+(it.piezas.nota?': '+it.piezas.nota:''))}
       if(!pzOn&&prevPz){it.piezas.on=false;it.piezas.hasta=today();ev.push('Piezas recibidas')}
       if(prevRep!==it.fRep&&it.fRep){ev.push('Reparado: '+fd(it.fRep));if(it.piezas.on){it.piezas.on=false;it.piezas.hasta=it.fRep}}
-      if(prev.ac!==it.acept.estado)ev.push(it.acept.estado==='si'?'Cliente ACEPTA el presupuesto'+(it.acept.medio?' ('+it.acept.medio+')':''):it.acept.estado==='no'?'Cliente RECHAZA el presupuesto':'Respuesta del cliente: pendiente');
+      if(prev.ac!==it.acept.estado)ev.push(it.acept.estado==='si'?'Cliente ACEPTA el presupuesto'+(it.acept.medio?' ('+it.acept.medio+')':''):it.acept.estado==='no'?'Cliente RECHAZA el presupuesto':it.acept.estado==='piensa'?'🤔 El cliente se lo está pensando. Volver a llamar el '+fd(it.acept.llamar):'Respuesta del cliente: pendiente');
       if(prev.fa!==it.fAviso&&it.fAviso)ev.push('Aviso de aparato listo: '+fd(it.fAviso));
       if(prev.fe!==it.fEntrega&&it.fEntrega)ev.push('Entregado al cliente: '+fd(it.fEntrega));
       if(prev.fac!==it.factura&&it.factura)ev.push('Factura nº '+it.factura);
