@@ -368,7 +368,7 @@ function render(){setTimeout(pendPintarN,0);{const vr=document.getElementById("v
   else if(view==='usado'){m.innerHTML=vUsado();uAvisoVenta(USD().find(x=>x.id===curU))}
   else if(view==='help'){m.innerHTML=vHelp();if(helpSec){const d=document.getElementById('h-'+helpSec);if(d){d.open=true;setTimeout(()=>d.scrollIntoView({block:'start'}),30)}}}
   if(view==='new'||view==='edit')revNote();
-  m.style.maxWidth=view==='reg'||view==='board'?'1500px':'';
+  m.style.maxWidth=view==='board'?'none':view==='reg'?'1500px':'';m.style.paddingBottom=view==='board'?'8px':'';
   setTimeout(pintarFlecha,60);
 }
 
@@ -523,7 +523,7 @@ function vBoard(){
     const warn=r&&r.nivel!=='ok'?(r.nivel==='vencido'?'⛔ ':'⏳ ')+r.dias+' días':pz&&pz.nivel!=='ok'?(pz.nivel==='vencido'?'⛔ ':'⏳ ')+'presupuesto '+pz.usados+'/5':'';
     return `<div class="bc" data-open="${it.id}" style="border-left-color:${REGC[regEstado(it)]}"><b>${esc(it.code)}</b>${piensa(it)?` <span class="note" title="Se lo está pensando">🤔 ${fd(it.acept.llamar)}</span>`:''}${it.piezas?.on?' 📦':''}${it.firmaPend?' ✍':''}${it.op?.trIda||it.op?.trVuelta?' 🚚':''}${(it.op?.recPend||(it.op?.trVuelta&&it.fAviso&&!it.fEntrega))&&it.op?.trFecha?' <span class="note">'+fd(it.op.trFecha)+'</span>':''}<br>${it.op?.recPend||(it.op?.trVuelta&&it.fAviso&&!it.fEntrega)?'<span class="note">'+esc([it.cli.dom,it.cli.cp].filter(Boolean).join(', '))+(it.cli.tel?' · '+esc(it.cli.tel):'')+'</span><br>':''}${esc(it.cli.nombre||'—')}<br><span class="note">${esc(apTxt(it.ap))}${warn?' · <b style="color:var(--warn)">'+warn+'</b>':''}${a.importe>0?' · almacenaje '+eur(a.importe):''}</span></div>`};
   return `<h2>Tablero del taller<button class="hl" data-help="tablero" aria-label="Ayuda">?</button></h2>
-  <div class="board">${COLS.map(([k,t])=>`<div class="col${G[k].length?'':' vacia'}"><h3><span>${t}</span><span class="note">${G[k].length}</span></h3>${G[k].sort((a,b)=>(a.fRec||'').localeCompare(b.fRec||'')).map(card).join('')||'<p class="note" style="margin:4px">—</p>'}</div>`).join('')}</div>`;
+  <div class="board">${COLS.map(([k,t])=>`<div class="col${G[k].length?'':' vacia'}"><h3><span>${t}</span><span class="note">${G[k].length}</span></h3><div class="cards">${G[k].sort((a,b)=>(a.fRec||'').localeCompare(b.fRec||'')).map(card).join('')||'<p class="note" style="margin:4px">—</p>'}</div></div>`).join('')}</div>`;
 }
 
 /* ================= v46: CAJA DEL DÍA ================= */
@@ -1047,8 +1047,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v51',APP_FECHA='28/12/2026';
+const APP_VER='v52',APP_FECHA='28/12/2026';
 const NOVEDADES=[
+ ['v52','28/12/2026',['🗂 Tablero en el ordenador: todas las columnas en una sola fila a lo ancho de la pantalla, sin huecos a los lados; cada columna tiene su propia barra de desplazamiento y las vacías ocupan menos.']],
  ['v51','28/12/2026',['🔎 Ayuda con buscador «¿Cómo…?»: escribe lo que quieres hacer (por ejemplo «borrar una entrada» o «enviar el resguardo por WhatsApp») o pulsa una de las preguntas frecuentes, y te lleva al punto exacto de la ayuda.','🤔 Nueva respuesta del cliente «Se lo está pensando», con fecha para volver a llamar (por defecto 3 días hábiles). Ese día sale arriba en 📋 Pendiente («📞 Llamar hoy») y la tarjeta del Tablero lleva 🤔. Aviso cuando el presupuesto pasa de 30 días (caducado).','💬 WhatsApp: el recuadro explica cómo adjuntar el PDF (arrastrarlo desde ⬇ / Ctrl+J o 📎 → Documento) y se quita el botón de arrastrar, que WhatsApp no aceptaba. Si pulsas otra vez, el PDF no se descarga de nuevo: ya no salen copias (1), (2)…']],
  ['v50','28/12/2026',['🛡 Garantía según cómo llega el aparato: 3 meses lo traído al taller, 6 meses lo recogido con el formulario de la web (uso doméstico) y 3 meses en uso profesional. Ampliación opcional hasta 12 meses por 60,50 € para todos menos uso profesional (+9 meses en taller, +6 en web). Lo entregado del 26 al 28/12/2026 conserva sus 6 meses y lo ya facturado conserva lo que pone su factura. El resguardo, la factura y las condiciones salen con el plazo que toca.']],
  ['v49','28/12/2026',['💬 «PDF / WhatsApp» abre ahora directamente el chat del cliente con su número y el mensaje ya escrito (resguardo, presupuesto y factura). El PDF se guarda en Descargas y sale un recuadro para arrastrarlo al chat; en el móvil se adjunta con 📎 → Documento. Si el cliente no tiene teléfono, sale el menú de compartir de siempre.']],
