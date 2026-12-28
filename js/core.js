@@ -1041,8 +1041,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v50',APP_FECHA='28/12/2026';
+const APP_VER='v51',APP_FECHA='28/12/2026';
 const NOVEDADES=[
+ ['v51','28/12/2026',['💬 WhatsApp: el recuadro explica cómo adjuntar el PDF (arrastrarlo desde ⬇ / Ctrl+J o 📎 → Documento) y se quita el botón de arrastrar, que WhatsApp no aceptaba. Si pulsas otra vez, el PDF no se descarga de nuevo: ya no salen copias (1), (2)…']],
  ['v50','28/12/2026',['🛡 Garantía según cómo llega el aparato: 3 meses lo traído al taller, 6 meses lo recogido con el formulario de la web (uso doméstico) y 3 meses en uso profesional. Ampliación opcional hasta 12 meses por 60,50 € para todos menos uso profesional (+9 meses en taller, +6 en web). Lo entregado del 26 al 28/12/2026 conserva sus 6 meses y lo ya facturado conserva lo que pone su factura. El resguardo, la factura y las condiciones salen con el plazo que toca.']],
  ['v49','28/12/2026',['💬 «PDF / WhatsApp» abre ahora directamente el chat del cliente con su número y el mensaje ya escrito (resguardo, presupuesto y factura). El PDF se guarda en Descargas y sale un recuadro para arrastrarlo al chat; en el móvil se adjunta con 📎 → Documento. Si el cliente no tiene teléfono, sale el menú de compartir de siempre.']],
  ['v48','26/12/2026',['🚚 Recogidas de la web: cuando un cliente paga la recogida en masmasters.es aparece sola en la pestaña «Recogidas», con sus datos, la avería y la foto. Se apuntan el transportista, el nº de seguimiento y las fechas, y se puede avisar al cliente por WhatsApp.','Al llegar la máquina, «✔ Recibido en el taller» crea la entrada TM con todos los datos. Lo pagado en la web (revisión y recogida) sale descontado en el presupuesto y en la factura, y cuenta en la Caja el día del pago.','📦 Envío de vuelta, se repare o no: tarjeta «Envío al cliente» en la ficha con el cobro previo (enlace de pago con tarjeta o transferencia), etiqueta de envío de 100 × 150 mm, aviso al transportista, seguimiento y confirmación del cliente al recibirlo.','♻️ Presupuesto rechazado y el cliente no quiere el aparato de vuelta, o lo vende al taller para piezas: se elige en la ficha, el cliente lo acepta por escrito (enlace o firma en pantalla) y la entrada se cierra sin envío. Si lo vende, el documento de compra sale ya relleno en «Usados».','🛡 Garantía de la reparación: 6 meses para particulares, ampliable a 12 por 60,50 €; 3 meses en uso profesional o no doméstico, sin ampliación. Cambia en resguardos, presupuestos, facturas y respuestas. Lo entregado antes del 26/12/2026 conserva sus 3 meses.']],
@@ -1338,7 +1339,7 @@ function vHelp(){
     <li><b>Simplificada o completa:</b> la app lo decide sola. Completa si el cliente tiene nombre, NIF, domicilio y código postal. Es <b>obligatoria</b> si el cliente es empresa o profesional (márcalo en sus datos o lo detecta por el CIF) o si el total pasa de 400 € con IVA; si faltan datos, no deja emitir hasta completarlos con «Editar datos».</li>
     <li><b>Numeración:</b> la da la nube, sin huecos ni repetidos aunque facturéis desde varios aparatos: F-2027-0001 (completas), FS-2027-0001 (simplificadas), FR-2027-0001 (rectificativas). Hace falta conexión.</li>
     <li><b>Una factura emitida no se puede cambiar ni borrar.</b> Si hay un error: «Rectificar…», escribe el motivo y se emite una rectificativa que la anula; después haces la correcta. Las entradas con facturas tampoco se pueden borrar.</li>
-    <li><b>Enviar:</b> «PDF / WhatsApp» abre el chat del cliente con su número y el mensaje escrito, y guarda el PDF en Descargas: arrástralo al chat desde el recuadro verde (en el móvil, 📎 → Documento). Sin teléfono del cliente se abre el menú de compartir. «Email» manda los datos.</li>
+    <li><b>Enviar:</b> «PDF / WhatsApp» abre el chat del cliente con su número y el mensaje escrito, y guarda el PDF en Descargas: arrástralo al chat desde las descargas de Chrome (⬇ arriba a la derecha o Ctrl+J) o adjúntalo con 📎 → Documento; si vuelves a pulsar, no se descarga otra copia. Sin teléfono del cliente se abre el menú de compartir. «Email» manda los datos.</li>
     <li><b>Gestoría:</b> Registro → «Libro de facturas emitidas»: elige fechas (por defecto, el trimestre) y descarga el libro (se abre con Excel) y un PDF con todas las facturas.</li>
     <li><b>Ampliación de garantía:</b> en la tarjeta «Factura», «➕ Ampliar garantía a 12 meses (60,50 €)» antes de emitirla: +9 meses si vino al taller y +6 si vino por la web. Solo para particulares, no para uso profesional. Se añade como línea de la factura, que incluye las condiciones obligatorias de la garantía comercial (garante, duración, cómo usarla y que no afecta a la garantía legal). La app la tiene en cuenta al hacer una entrada en garantía (R). Precio y total de meses, en Ajustes → General.</li>
     <li><b>Desde cuándo:</b> Ajustes → «Facturación con la app desde» (1 de enero de 2027). Antes solo se ve el borrador.</li></ul>
@@ -1940,20 +1941,22 @@ async function compartirPDF(d,nombre,texto,tel,saludo){
   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nombre;document.body.appendChild(a);a.click();a.remove();
   toast('PDF guardado en Descargas: '+nombre);return true;
 }
-/* v49: abre el chat del cliente con el mensaje escrito y deja el PDF listo para arrastrarlo */
+/* v51: abre el chat del cliente con el mensaje escrito; el PDF se descarga una sola vez y se arrastra desde las descargas */
+const WA_DESC={};
 function waConPdf(b,nombre,texto,tel){
-  const u=URL.createObjectURL(b),n=waNum(tel);
-  const a=document.createElement('a');a.href=u;a.download=nombre;document.body.appendChild(a);a.click();a.remove();
+  const n=waNum(tel),clave=nombre+'|'+b.size,ya=WA_DESC[clave]&&Date.now()-WA_DESC[clave]<4*3600e3;
+  if(!ya){const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=nombre;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(u),60000);WA_DESC[clave]=Date.now()}
   document.querySelector('.wapdf')?.remove();
+  const movil=/Android|iPhone|iPad/i.test(navigator.userAgent);
   const box=document.createElement('div');box.className='wapdf';
-  box.innerHTML=`<b>📄 ${esc(nombre)}</b><span>Guardado en Descargas. Arrástralo al chat de WhatsApp${/Android|iPhone|iPad/i.test(navigator.userAgent)?' o adjúntalo con 📎 → Documento':''} y pulsa enviar.</span>
-    <a class="btn p" draggable="true" href="${u}" download="${esc(nombre)}">⇲ Arrastrar el PDF</a><button class="btn" data-wa="web">Abrir WhatsApp Web</button><button class="btn" data-wa="x">Cerrar</button>`;
+  box.innerHTML=`<b>📄 ${esc(nombre)}</b><span>${ya?'Ya estaba en Descargas (no se ha vuelto a descargar).':'Guardado en Descargas.'} ${movil?'En el chat pulsa 📎 → Documento y elige el PDF.':'Arrástralo al chat desde <b>⬇</b> (arriba a la derecha) o con <b>Ctrl+J</b>, o en el chat pulsa 📎 → Documento → Descargas.'} Luego pulsa enviar.</span>
+    <div class="bar" style="margin:0"><button class="btn" data-wa="web">Abrir WhatsApp Web</button><button class="btn p" data-wa="x">Hecho</button></div>`;
   document.body.appendChild(box);
-  box.querySelector('a').addEventListener('dragstart',e=>{try{e.dataTransfer.setData('DownloadURL','application/pdf:'+nombre+':'+u)}catch(x){}});
   box.addEventListener('click',e=>{const k=e.target.closest('[data-wa]')?.dataset.wa;if(!k)return;
     if(k==='web')window.open('https://web.whatsapp.com/send?phone='+n+'&text='+encodeURIComponent(texto),'_blank');
-    if(k==='x'){box.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}});
-  setTimeout(()=>{box.remove();URL.revokeObjectURL(u)},10*60*1000);
+    if(k==='x')box.remove()});
+  setTimeout(()=>box.remove(),10*60*1000);
   location.href='whatsapp://send?phone='+n+'&text='+encodeURIComponent(texto);
   return true;
 }
