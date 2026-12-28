@@ -1049,7 +1049,7 @@ function totHTML(it){
 /* módulo control → js/mod-control.js */
 const APP_VER='v51',APP_FECHA='28/12/2026';
 const NOVEDADES=[
- ['v51','28/12/2026',['🤔 Nueva respuesta del cliente «Se lo está pensando», con fecha para volver a llamar (por defecto 3 días hábiles). Ese día sale arriba en 📋 Pendiente («📞 Llamar hoy») y la tarjeta del Tablero lleva 🤔. Aviso cuando el presupuesto pasa de 30 días (caducado).','💬 WhatsApp: el recuadro explica cómo adjuntar el PDF (arrastrarlo desde ⬇ / Ctrl+J o 📎 → Documento) y se quita el botón de arrastrar, que WhatsApp no aceptaba. Si pulsas otra vez, el PDF no se descarga de nuevo: ya no salen copias (1), (2)…']],
+ ['v51','28/12/2026',['🔎 Ayuda con buscador «¿Cómo…?»: escribe lo que quieres hacer (por ejemplo «borrar una entrada» o «enviar el resguardo por WhatsApp») o pulsa una de las preguntas frecuentes, y te lleva al punto exacto de la ayuda.','🤔 Nueva respuesta del cliente «Se lo está pensando», con fecha para volver a llamar (por defecto 3 días hábiles). Ese día sale arriba en 📋 Pendiente («📞 Llamar hoy») y la tarjeta del Tablero lleva 🤔. Aviso cuando el presupuesto pasa de 30 días (caducado).','💬 WhatsApp: el recuadro explica cómo adjuntar el PDF (arrastrarlo desde ⬇ / Ctrl+J o 📎 → Documento) y se quita el botón de arrastrar, que WhatsApp no aceptaba. Si pulsas otra vez, el PDF no se descarga de nuevo: ya no salen copias (1), (2)…']],
  ['v50','28/12/2026',['🛡 Garantía según cómo llega el aparato: 3 meses lo traído al taller, 6 meses lo recogido con el formulario de la web (uso doméstico) y 3 meses en uso profesional. Ampliación opcional hasta 12 meses por 60,50 € para todos menos uso profesional (+9 meses en taller, +6 en web). Lo entregado del 26 al 28/12/2026 conserva sus 6 meses y lo ya facturado conserva lo que pone su factura. El resguardo, la factura y las condiciones salen con el plazo que toca.']],
  ['v49','28/12/2026',['💬 «PDF / WhatsApp» abre ahora directamente el chat del cliente con su número y el mensaje ya escrito (resguardo, presupuesto y factura). El PDF se guarda en Descargas y sale un recuadro para arrastrarlo al chat; en el móvil se adjunta con 📎 → Documento. Si el cliente no tiene teléfono, sale el menú de compartir de siempre.']],
  ['v48','26/12/2026',['🚚 Recogidas de la web: cuando un cliente paga la recogida en masmasters.es aparece sola en la pestaña «Recogidas», con sus datos, la avería y la foto. Se apuntan el transportista, el nº de seguimiento y las fechas, y se puede avisar al cliente por WhatsApp.','Al llegar la máquina, «✔ Recibido en el taller» crea la entrada TM con todos los datos. Lo pagado en la web (revisión y recogida) sale descontado en el presupuesto y en la factura, y cuenta en la Caja el día del pago.','📦 Envío de vuelta, se repare o no: tarjeta «Envío al cliente» en la ficha con el cobro previo (enlace de pago con tarjeta o transferencia), etiqueta de envío de 100 × 150 mm, aviso al transportista, seguimiento y confirmación del cliente al recibirlo.','♻️ Presupuesto rechazado y el cliente no quiere el aparato de vuelta, o lo vende al taller para piezas: se elige en la ficha, el cliente lo acepta por escrito (enlace o firma en pantalla) y la entrada se cierra sin envío. Si lo vende, el documento de compra sale ya relleno en «Usados».','🛡 Garantía de la reparación: 6 meses para particulares, ampliable a 12 por 60,50 €; 3 meses en uso profesional o no doméstico, sin ampliación. Cambia en resguardos, presupuestos, facturas y respuestas. Lo entregado antes del 26/12/2026 conserva sus 3 meses.']],
@@ -1101,10 +1101,41 @@ const NOVEDADES=[
  ['v12','05/12/2026',['Arreglado el pad de firma en el móvil: ya no se desplaza ni bloquea la app; el botón Atrás lo cierra.']],
  ['v1–v11','dic. 2026',['Resguardo, presupuestos por WhatsApp y email, etiquetas, sincronización entre 2 móviles y 2 ordenadores, firmas del personal, registro por colores y vuelta en garantía con R.']]
 ];
+/* v51: buscador «¿Cómo…?» de la ayuda */
+const COMO=[['hago una entrada nueva','nueva entrada'],['envío el resguardo por WhatsApp','pdf whatsapp'],['apunto que se lo piensa','se lo esta pensando'],['borro una entrada','borrar entrada'],
+  ['hago la factura','entregar y facturar'],['registro una garantía','garantia'],['amplío la garantía','ampliacion de garantia'],['cierro la caja','cierre de caja'],['preparo el trimestre','trimestre 303'],
+  ['apunto una recogida','recogida a domicilio'],['vendo un usado','venta usado'],['imprimo etiquetas','etiquetas'],['cobro el almacenaje','almacenaje']];
+const SINON=[['elimin','borr'],['quit','borr'],['borr','borr'],['suprim','borr'],['wasa','whatsapp'],['wats','whatsapp'],['whats','whatsapp'],['wsp','whatsapp'],['guasa','whatsapp'],
+  ['factur','factur'],['piens','pens'],['pens','pens'],['cerr','(cierr|cerr)'],['cierr','(cierr|cerr)'],['recib','(recib|resguardo)'],['ticket','simplificada'],['cobr','cobr'],['pag','(pag|cobr)'],
+  ['garant','garant'],['arregl','repar'],['repar','repar'],['envi','(envi|whatsapp|email)'],['mand','(envi|whatsapp|email)'],['imprim','imprim'],['etiquet','etiquet'],['usad','usad'],['segunda','usad'],
+  ['recog','recog'],['client','client'],['presup','presupuest'],['trimest','trimestr'],['impuest','(303|111|115|trimestr)'],['almacen','almacen'],['firm','firm'],['foto','foto']];
+const hNorm=t=>String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const hStop=new Set('como hago hacer puedo se el la los las un una uno de del en al a y o que para por con mi me lo le es su sus esto este esta'.split(' '));
+const hRaiz=w=>{for(const[p,r]of SINON)if(w.startsWith(p))return r;return w.length>5?w.slice(0,w.length-2):w};
+function helpBuscar(q){
+  const res=$('#h_res');if(!res)return;const ws=[...new Set(hNorm(q).split(/[^a-z0-9ñ]+/).filter(w=>w.length>1&&!hStop.has(w)).map(hRaiz))];
+  if(!ws.length){res.innerHTML='';return}
+  const res2=ws.map(w=>new RegExp(w)),need=Math.max(1,Math.ceil(ws.length*0.6)),out=[];
+  document.querySelectorAll('.help details').forEach(d=>{const tit=d.querySelector('summary')?.textContent||'',tt=hNorm(tit);
+    d.querySelectorAll('.b li, .b p').forEach(el=>{const t=hNorm(el.textContent);let m=0,sc=0;
+      res2.forEach(re=>{const enT=re.test(tt);if(re.test(t)){m++;sc+=2}else if(enT)m++;if(enT)sc+=3});
+      if(m>=need){const b=hNorm(el.querySelector('b')?.textContent||'');res2.forEach(re=>{if(re.test(b))sc+=3});out.push({sc:sc+m*2,d,el,tit})}})});
+  out.sort((a,b)=>b.sc-a.sc);
+  const mark=t=>{let h=esc(t.length>260?t.slice(0,260)+'…':t);return h};
+  window.__hres=out.slice(0,8);
+  res.innerHTML=out.length?out.slice(0,8).map((o,i)=>`<a href="#" class="hq-r" data-hr="${i}"><span class="note">${esc(o.tit)}</span><br>${mark(o.el.textContent.trim())}</a>`).join('')+(out.length>8?`<p class="note">y ${out.length-8} más: escribe algo más concreto.</p>`:'')
+    :`<p class="note">No encuentro nada con esas palabras. Prueba con otras (por ejemplo «borrar», «factura», «garantía»).</p>`}
+document.addEventListener('input',e=>{if(e.target.id==='h_q')helpBuscar(e.target.value)});
+document.addEventListener('click',e=>{const c=e.target.closest('[data-hq]');if(c){const q=$('#h_q');const k=COMO.find(x=>x[0]===c.dataset.hq);q.value='¿Cómo '+c.dataset.hq+'?';helpBuscar(k?k[1]:c.dataset.hq);return}
+  const r=e.target.closest('[data-hr]');if(!r)return;e.preventDefault();const o=(window.__hres||[])[+r.dataset.hr];if(!o)return;
+  o.d.open=true;o.el.scrollIntoView({block:'center',behavior:'smooth'});o.el.classList.add('hq-flash');setTimeout(()=>o.el.classList.remove('hq-flash'),2500)});
 function vHelp(){
   const c=DB.cfg,tm=c.ser.TM,g=c.ser.G,mx=s=>eur(revMax(s));
   const sec=(id,t,b)=>`<details id="h-${id}"><summary>${t}</summary><div class="b">${b}</div></details>`;
-  return `<div class="help"><h2>Ayuda</h2><p class="note">Pulsa un tema para abrirlo. En cada bloque de la app, el botón <b>?</b> te trae directamente aquí.</p>
+  return `<div class="help"><h2>Ayuda</h2>
+  <div class="card hq"><label style="margin:0"><b>🔎 ¿Cómo…?</b><input id="h_q" type="search" placeholder="Escribe lo que quieres hacer: borrar una entrada, enviar el resguardo, cerrar la caja…" autocomplete="off"></label>
+  <div class="hq-chips">${COMO.map(([q])=>`<button class="chip" data-hq="${esc(q)}">¿Cómo ${esc(q)}?</button>`).join('')}</div><div id="h_res"></div></div>
+  <p class="note">O pulsa un tema para abrirlo. En cada bloque de la app, el botón <b>?</b> te trae directamente aquí.</p>
   ${sec('pendiente','📋 Pendiente, recogidas y caja',`<p><b>Pendiente:</b> el botón 📋 de arriba muestra cuántas cosas hay por hacer. Al pulsarlo sale la lista por grupos: atrasadas, recogidas y entregas, por reparar, esperando piezas, presupuestos sin respuesta, por presupuestar, reparados sin avisar, avisados sin recoger e impuestos que vencen pronto. Toca una línea para ir a su ficha. En el móvil la lista aparece sola al abrir la app, como mucho una vez cada 3 horas; «No mostrar hoy» la calla hasta mañana.</p>
   <p><b>Recogidas a domicilio:</b> al crear la entrada, marca «🚚 Recogida a domicilio (ida)» y «El aparato aún NO está en el taller», y pon la fecha prevista. La entrada sale en la primera columna del Tablero con la dirección y el teléfono. Cuando lo traigas, pulsa «✔ Recogido» en la ficha. Si marcaste la entrega a domicilio (vuelta), cuando avises de que está listo vuelve a esa columna para que lo lleves; al entregarlo, «Entregar y facturar».</p>
   <p><b>Caja:</b> la pestaña Caja suma lo cobrado cada día por forma de pago: revisiones a cuenta, facturas del taller y ventas de usados (las compras de usados restan). Al cerrar, escribe el fondo de caja y el efectivo contado: la app calcula la diferencia y la guarda. «Entregar y facturar» pregunta cómo ha pagado el cliente para que la caja salga bien.</p>`)}
@@ -1160,6 +1191,7 @@ function vHelp(){
     <div class="tip">El mensaje pide al cliente que responda «ACEPTO EL PRESUPUESTO nº». Esa respuesta escrita es su aceptación: guárdala en el chat o el correo.</div>
     <div class="ojo">Validez: ${c.validez} días. Si aparece otra avería después, haz un presupuesto nuevo y vuelve a pedir conformidad.</div>`)}
   ${sec('seguimiento','Seguimiento, aviso y almacenaje',`<ul>
+    <li><b>Borrar una entrada:</b> en la ficha, tarjeta «Seguimiento», botón rojo «Borrar entrada» (abajo a la derecha). Pide confirmación, se borra en todos los aparatos y no se puede deshacer. Si ya tiene factura no se puede borrar (hay que conservarla): se anula con una factura rectificativa. Su número no se reutiliza.</li>
     <li><b>Si el cliente se lo piensa:</b> en «Respuesta del cliente» elige «Se lo está pensando» y la fecha de «📞 Volver a llamar el» (si la dejas vacía, 3 días hábiles). Ese día sale arriba en 📋 Pendiente, en «📞 Llamar hoy», y la tarjeta del Tablero lleva 🤔. Al llamar: Aceptado, Rechazado u otra vez «se lo piensa» con nueva fecha; cada llamada queda en el historial. El presupuesto vale ${PRESU_VALIDEZ} días: pasado ese plazo la app lo marca como caducado.</li>
     <li><b>Estados:</b> Pendiente de presupuesto (o Pendiente de reparar si no pidió presupuesto) → Presupuestado (solo cuando se ha dado al cliente: WhatsApp, email, PDF o «Dado en mano / por teléfono») → Aceptado o Rechazado → Reparado → Avisado: listo → Entregado. Cambian solos según lo que rellenas.</li>
     <li><b>Respuesta del cliente:</b> Aceptado o Rechazado, con fecha y medio (WhatsApp, email, firma o teléfono). Si acepta <b>por teléfono</b>, al guardar la app ofrece enviarle por WhatsApp una confirmación con el importe: así la aceptación queda por escrito.</li>
