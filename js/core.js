@@ -588,6 +588,7 @@ function pendAuto(){try{if(!matchMedia('(max-width:700px)').matches)return;if(lo
 document.addEventListener('click',e=>{if(e.target.closest('#pendBtn'))pendAbrir()});
 setInterval(pendPintarN,60000);
 
+/* módulo recogidas → js/mod-recogidas.js */
 /* ================= MODO DIOS ================= */
 let DIOS_UNTIL=0;
 const diosOn=()=>Date.now()<DIOS_UNTIL;
@@ -1035,8 +1036,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v48',APP_FECHA='26/12/2026';
+const APP_VER='v49',APP_FECHA='28/12/2026';
 const NOVEDADES=[
+ ['v49','28/12/2026',['💬 «PDF / WhatsApp» abre ahora directamente el chat del cliente con su número y el mensaje ya escrito (resguardo, presupuesto y factura). El PDF se guarda en Descargas y sale un recuadro para arrastrarlo al chat; en el móvil se adjunta con 📎 → Documento. Si el cliente no tiene teléfono, sale el menú de compartir de siempre.']],
  ['v48','26/12/2026',['🚚 Recogidas de la web: cuando un cliente paga la recogida en masmasters.es aparece sola en la pestaña «Recogidas», con sus datos, la avería y la foto. Se apuntan el transportista, el nº de seguimiento y las fechas, y se puede avisar al cliente por WhatsApp.','Al llegar la máquina, «✔ Recibido en el taller» crea la entrada TM con todos los datos. Lo pagado en la web (revisión y recogida) sale descontado en el presupuesto y en la factura, y cuenta en la Caja el día del pago.','📦 Envío de vuelta, se repare o no: tarjeta «Envío al cliente» en la ficha con el cobro previo (enlace de pago con tarjeta o transferencia), etiqueta de envío de 100 × 150 mm, aviso al transportista, seguimiento y confirmación del cliente al recibirlo.','♻️ Presupuesto rechazado y el cliente no quiere el aparato de vuelta, o lo vende al taller para piezas: se elige en la ficha, el cliente lo acepta por escrito (enlace o firma en pantalla) y la entrada se cierra sin envío. Si lo vende, el documento de compra sale ya relleno en «Usados».','🛡 Garantía de la reparación: 6 meses para particulares, ampliable a 12 por 60,50 €; 3 meses en uso profesional o no doméstico, sin ampliación. Cambia en resguardos, presupuestos, facturas y respuestas. Lo entregado antes del 26/12/2026 conserva sus 3 meses.']],
  ['v47','23/12/2026',['📅 Resúmenes anuales en Gastos (abajo del todo): modelo 390 (IVA del año por tipos, deducible y resultado de cada trimestre), 180 (retenciones del alquiler por arrendador), 190 (retenciones de profesionales) y 347 (clientes y proveedores de más de 3.005,06 € con el reparto por trimestres). Se descarga en Excel / CSV para presentar o enviar al asesor.']],
  ['v46','23/12/2026',['📋 Panel «Pendiente»: en el móvil aparece solo al abrir la app (como mucho cada 3 horas) con lo que hay por hacer: atrasadas, recogidas y entregas, por reparar, esperando piezas, presupuestos sin respuesta, por presupuestar, reparados sin avisar, avisados sin recoger e impuestos que vencen en 15 días o menos. Toca una línea para abrir la ficha. Arriba, el botón 📋 con el número lo abre en cualquier aparato.','🚚 Recogidas y entregas: nueva columna en el Tablero. En la entrada, marca «El aparato aún NO está en el taller» y pon la fecha prevista; en la ficha, «✔ Recogido» lo pasa a «Por presupuestar». Los reparados con entrega a domicilio aparecen ahí para llevarlos. Las tarjetas con transporte llevan 🚚.','💶 Caja: nueva pestaña con lo cobrado cada día por efectivo, tarjeta y transferencia (revisiones a cuenta, facturas, ventas y compras de usados) y cierre de caja con el efectivo contado y la diferencia. Se puede imprimir.','«Entregar y facturar» pregunta ahora cómo ha pagado el cliente (efectivo, tarjeta o transferencia) antes de emitir la factura.']],
@@ -1330,7 +1332,7 @@ function vHelp(){
     <li><b>Simplificada o completa:</b> la app lo decide sola. Completa si el cliente tiene nombre, NIF, domicilio y código postal. Es <b>obligatoria</b> si el cliente es empresa o profesional (márcalo en sus datos o lo detecta por el CIF) o si el total pasa de 400 € con IVA; si faltan datos, no deja emitir hasta completarlos con «Editar datos».</li>
     <li><b>Numeración:</b> la da la nube, sin huecos ni repetidos aunque facturéis desde varios aparatos: F-2027-0001 (completas), FS-2027-0001 (simplificadas), FR-2027-0001 (rectificativas). Hace falta conexión.</li>
     <li><b>Una factura emitida no se puede cambiar ni borrar.</b> Si hay un error: «Rectificar…», escribe el motivo y se emite una rectificativa que la anula; después haces la correcta. Las entradas con facturas tampoco se pueden borrar.</li>
-    <li><b>Enviar:</b> «PDF / WhatsApp» abre compartir con el PDF; «Email» manda los datos.</li>
+    <li><b>Enviar:</b> «PDF / WhatsApp» abre el chat del cliente con su número y el mensaje escrito, y guarda el PDF en Descargas: arrástralo al chat desde el recuadro verde (en el móvil, 📎 → Documento). Sin teléfono del cliente se abre el menú de compartir. «Email» manda los datos.</li>
     <li><b>Gestoría:</b> Registro → «Libro de facturas emitidas»: elige fechas (por defecto, el trimestre) y descarga el libro (se abre con Excel) y un PDF con todas las facturas.</li>
     <li><b>Ampliación de garantía:</b> en la tarjeta «Factura», «➕ Ampliar garantía +6 meses (60,50 €)» antes de emitirla: en total 12 meses. Solo para particulares, no para uso profesional. Se añade como línea de la factura, que incluye las condiciones obligatorias de la garantía comercial (garante, duración, cómo usarla y que no afecta a la garantía legal). La app la tiene en cuenta al hacer una entrada en garantía (R). Precio y meses, en Ajustes → General.</li>
     <li><b>Desde cuándo:</b> Ajustes → «Facturación con la app desde» (1 de enero de 2027). Antes solo se ve el borrador.</li></ul>
@@ -1767,10 +1769,11 @@ async function ejecutarEnvio(it,k,x={}){
   if(k==='resgMail')ok=await enviarMailPDF(it,resgDocCliente(it),'Resguardo '+it.code+'.pdf','Resguardo de depósito '+it.code+' · '+emp,'Le adjuntamos el resguardo de depósito '+it.code+' de su aparato.\n'+emp);
   if(k==='presuMail'){ok=await enviarMailPDF(it,presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+' · '+emp,presuTexto(it));if(ok)(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'email'})}
   if(k==='facMail'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await enviarMailPDF(it,facDoc(f),'Factura '+f.num+'.pdf','Factura '+f.num+' · '+emp,facTexto(f,true))}
-  if(k==='resg')ok=await compartirPDF(resgDocCliente(it),'Resguardo '+it.code+'.pdf','Resguardo de depósito '+it.code+' · '+DB.cfg.empresa.nombre);
-  if(k==='presu'){ok=await compartirPDF(presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+'. Para aceptarlo, responda: ACEPTO EL PRESUPUESTO '+it.code);if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'PDF'})}}
+  const hola='Hola'+(it.cli?.nombre?' '+(w=>w.charAt(0).toUpperCase()+w.slice(1).toLowerCase())(String(it.cli.nombre).trim().split(/\s+/)[0]):'')+',';
+  if(k==='resg')ok=await compartirPDF(resgDocCliente(it),'Resguardo '+it.code+'.pdf','Le enviamos el resguardo de depósito '+it.code+' de su aparato. Guárdelo para recogerlo.\n'+DB.cfg.empresa.nombre,it.cli.tel,hola);
+  if(k==='presu'){ok=await compartirPDF(presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+'. Para aceptarlo, responda: ACEPTO EL PRESUPUESTO '+it.code,it.cli.tel,hola);if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'PDF'})}}
   if(k==='presuTxt'){ok=abrirWa(it.cli.tel,presuTexto(it));if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'WhatsApp'})}}
-  if(k==='fac'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await compartirPDF(facDoc(f),'Factura '+f.num+'.pdf',facTexto(f,true))}
+  if(k==='fac'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await compartirPDF(facDoc(f),'Factura '+f.num+'.pdf',facTexto(f,true),it.cli.tel,hola)}
   if(k==='resp'){ok=abrirWa(it.cli.tel,x.txt||'')}
   if(k==='aviso'){ok=abrirWa(it.cli.tel,avisoTexto(it));if(ok&&!it.fAviso){it.fAviso=today();toast('Aviso registrado con fecha de hoy')}}
   if(ok)log(it,'Enviado: '+ENVN[k]+(x.fac?' '+x.fac:'')+(x.qs?' ('+x.qs+')':'')+(WAT?' (móvil del taller)':''));
@@ -1922,13 +1925,31 @@ async function pdfBlob(d){
     return await w.outputPdf('blob');
   }finally{box.remove();scrollTo(0,sy)}
 }
-async function compartirPDF(d,nombre,texto){
+async function compartirPDF(d,nombre,texto,tel,saludo){
   toast('Generando PDF…');
   let b;try{b=await pdfBlob(d)}catch(e){console.log(e);toast('No se pudo generar el PDF; usa Imprimir → Guardar como PDF');return false}
+  if(waNum(tel).length>=11)return waConPdf(b,nombre,(saludo?saludo+'\n':'')+texto+'\n(Le adjuntamos el PDF)',tel);
   const file=new File([b],nombre,{type:'application/pdf'});
   if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:nombre,text:texto});return true}catch(e){if(e.name==='AbortError')return false}}
   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nombre;document.body.appendChild(a);a.click();a.remove();
   toast('PDF guardado en Descargas: '+nombre);return true;
+}
+/* v49: abre el chat del cliente con el mensaje escrito y deja el PDF listo para arrastrarlo */
+function waConPdf(b,nombre,texto,tel){
+  const u=URL.createObjectURL(b),n=waNum(tel);
+  const a=document.createElement('a');a.href=u;a.download=nombre;document.body.appendChild(a);a.click();a.remove();
+  document.querySelector('.wapdf')?.remove();
+  const box=document.createElement('div');box.className='wapdf';
+  box.innerHTML=`<b>📄 ${esc(nombre)}</b><span>Guardado en Descargas. Arrástralo al chat de WhatsApp${/Android|iPhone|iPad/i.test(navigator.userAgent)?' o adjúntalo con 📎 → Documento':''} y pulsa enviar.</span>
+    <a class="btn p" draggable="true" href="${u}" download="${esc(nombre)}">⇲ Arrastrar el PDF</a><button class="btn" data-wa="web">Abrir WhatsApp Web</button><button class="btn" data-wa="x">Cerrar</button>`;
+  document.body.appendChild(box);
+  box.querySelector('a').addEventListener('dragstart',e=>{try{e.dataTransfer.setData('DownloadURL','application/pdf:'+nombre+':'+u)}catch(x){}});
+  box.addEventListener('click',e=>{const k=e.target.closest('[data-wa]')?.dataset.wa;if(!k)return;
+    if(k==='web')window.open('https://web.whatsapp.com/send?phone='+n+'&text='+encodeURIComponent(texto),'_blank');
+    if(k==='x'){box.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}});
+  setTimeout(()=>{box.remove();URL.revokeObjectURL(u)},10*60*1000);
+  location.href='whatsapp://send?phone='+n+'&text='+encodeURIComponent(texto);
+  return true;
 }
 const waNum=t=>{let d=String(t||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===9)d='34'+d;return d};
 function abrirWa(tel,txt){const n=waNum(tel);if(!n){toast('El cliente no tiene teléfono');return false}window.open('https://wa.me/'+n+'?text='+encodeURIComponent(txt),'_blank');return true}

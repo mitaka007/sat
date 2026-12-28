@@ -1,4 +1,4 @@
-/* ELDOMTECS SAT · módulo recogidas web (se carga después de core.js) */
+/* ELDOMTECS SAT · módulo recogidas (se carga después de core.js) */
 SAT_MODS.recogidas={n:'Recogidas pagadas en la web',v:'1.0'};
 /* ================= RECOGIDAS WEB =================
    Las crea la nube cuando un cliente paga en masmasters.es (recogidas.sql). Aquí se apuntan transportista, seguimiento
