@@ -304,6 +304,22 @@ function almacenaje(it,hasta){
   const rate=it.op.grande?DB.cfg.almGrande:DB.cfg.alm;
   return d>0?{dias:d,importe:d*rate,rate}:{dias:0,importe:0,rate,faltan:-d};
 }
+/* v54: aparatos sin recoger: recordatorio (desde 15 días tras el aviso) y aviso final (desde 60 días) */
+const REC_DIAS=15,FIN_DIAS=60,FIN_PLAZO=15;
+function recSig(it){ // qué aviso toca hoy, o null
+  if(!it.fAviso||it.fEntrega||it.salida)return null;const d=diffD(it.fAviso,today()),L=it.recAvisos||[],u=L.at(-1);
+  if(L.some(x=>x.t==='recogFin'))return null;
+  if(d>=FIN_DIAS&&(!u||diffD(u.f,today())>=7))return{k:'recogFin',txt:'aviso final'};
+  if(d>=REC_DIAS&&!L.length)return{k:'recog',txt:'recordatorio'};
+  return null;
+}
+function recogTexto(it,fin){
+  const e=DB.cfg.empresa,np=nombrePila(it),a=almacenaje(it,today()),ap=[it.ap.tipo,it.ap.marca,it.ap.modelo].filter(Boolean).join(' ').replace(/\b(\w+) \1\b/i,'$1'),lim=fd(addD(today(),FIN_PLAZO)),rate=eur(it.op.grande?DB.cfg.almGrande:DB.cfg.alm);
+  const alm=a.importe>0?`Desde el ${fd(addD(it.fAviso,31))} se cobra almacenaje (${rate}/día): ahora mismo son ${a.dias} días, ${eur(a.importe)}.`:`A partir del ${fd(addD(it.fAviso,31))} se empezará a cobrar almacenaje (${rate}/día).`;
+  return fin
+   ?`Hola${np?' '+np:''}, le escribe *${MARCA_SAT()}* (${e.dir}).\n\n⚠️ *AVISO FINAL DE RECOGIDA* · entrada nº ${it.code}\nSu ${ap} está listo para recoger desde el ${fd(it.fAviso)} (hace ${diffD(it.fAviso,today())} días)${(it.recAvisos||[]).some(x=>x.t==='recog')?' y ya le enviamos un recordatorio':''}.\n${alm}\n\nLe rogamos que pase a recogerlo *antes del ${lim}*, o que nos llame para acordar otra fecha. Si no lo recoge ni nos dice nada, el almacenaje seguirá sumándose y tomaremos sobre el aparato las medidas que permita la ley.\n\nSi ya no lo quiere, puede cedérnoslo: contéstenos «LO CEDO» y le preparamos un documento para firmar.\n\n${MARCA_SAT()} · Tel. ${e.tel}`
+   :`Hola${np?' '+np:''}, le escribe *${MARCA_SAT()}* (${e.dir}).\n\nLe recordamos que su ${ap} (entrada nº ${it.code}) está listo para recoger desde el ${fd(it.fAviso)}.\n${alm}\n\nPuede pasar de lunes a viernes en nuestro horario. Si no puede venir, contéstenos y buscamos una solución.\n\n${MARCA_SAT()} · Tel. ${e.tel}`;
+}
 function nextCode(serie){
   const y=new Date().getFullYear();const c=DB.cont[serie]||(DB.cont[serie]={year:y,n:0});
   if(c.year!==y){c.year=y;c.n=0}
@@ -587,7 +603,7 @@ function pendGrupos(){
   add('esp','💬 Presupuestos sin respuesta',V2.filter(i=>ps.get(i.id)?.col==='esp').map(i=>{const e=(i.presu?.envios||[]).at(-1);return[i,(piensa(i)?'🤔 Se lo piensa, llamar el '+fd(i.acept.llamar)+' · ':'')+'Enviado '+(e?.f?('hace '+diffD(String(e.f).slice(0,10),today())+' días'):'')+cad(i)]}));
   add('pre','📝 Por presupuestar',V2.filter(i=>ps.get(i.id)?.col==='pre').map(i=>{const pz=plazoPresu(i);return[i,pz&&pz.nivel!=='ok'?(pz.nivel==='vencido'?'⛔ ':'⏳ ')+'plazo '+pz.usados+'/5':'Recibido el '+fd(i.fRec)]}));
   add('avi','📣 Reparados sin avisar',V2.filter(i=>ps.get(i.id)?.col==='avi').map(i=>[i,'Reparado el '+fd(i.fRep)]));
-  add('rec','🏠 Avisados sin recoger',V2.filter(i=>ps.get(i.id)?.col==='rec').map(i=>{const a=almacenaje(i);return[i,a.dias?'Almacenaje: '+a.dias+' días · '+eur(a.importe):'Avisado el '+fd(i.fAviso)+(a.faltan!=null&&a.faltan<=5?' · almacenaje en '+a.faltan+' días':'')]}));
+  add('rec','🏠 Avisados sin recoger',V2.filter(i=>ps.get(i.id)?.col==='rec').map(i=>{const a=almacenaje(i),r=recSig(i),u=(i.recAvisos||[]).at(-1);return[i,(a.dias?'Almacenaje: '+a.dias+' días · '+eur(a.importe):'Avisado el '+fd(i.fAviso)+(a.faltan!=null&&a.faltan<=5?' · almacenaje en '+a.faltan+' días':''))+(u?' · '+(u.t==='recogFin'?'aviso final':'recordatorio')+' el '+fd(u.f):'')+(r?' · 👉 toca '+r.txt:'')]}));
   if(typeof gPlazo==='function'){const t=today(),y=+t.slice(0,4),m=+t.slice(5,7),q=Math.floor((m-1)/3),pq=q===0?3:q-1,py=q===0?y-1:y,pl=gPlazo(py,pq,'303'),d=diffD(t,pl);
     if(d>=0&&d<=15)G.push({k:'fis',t:'🧾 Impuestos',L:[[null,`${pq+1}.º trimestre ${py}: 303, 115 y 111 hasta el ${fd(pl)} (quedan ${d} días)`]]})}
   return G}
@@ -1035,6 +1051,8 @@ function vFicha(it){
       <button class="btn wa" data-act="avisoWa">Avisar «listo» por WhatsApp</button><button class="btn" data-act="avisoMail">Avisar por email</button>
       <span class="sp"></span><button class="btn d" data-act="borrar">Borrar entrada</button></div>
     ${it.fAviso&&!it.fEntrega&&a.faltan!==undefined?`<p class="note">Almacenaje a partir del ${fd(addD(it.fAviso,31))} (${a.faltan} días).</p>`:''}
+    ${it.fAviso&&!it.fEntrega&&!it.salida?(()=>{const r=recSig(it),L=it.recAvisos||[],d=diffD(it.fAviso,today());return`<div class="${r?.k==='recogFin'?'warn':'note'}" style="margin-top:8px"><b>📦 Sin recoger:</b> ${d} días desde el aviso.${L.length?' Enviado: '+L.map(x=>(x.t==='recogFin'?'aviso final':'recordatorio')+' el '+fd(x.f)).join(', ')+'.':''}${r?' Toca enviar el <b>'+r.txt+'</b>.':d<REC_DIAS?' El recordatorio se puede enviar a partir de '+REC_DIAS+' días.':''}
+      <div class="bar" style="margin-top:6px"><button class="btn wa" data-act="recogWa">📩 Recordatorio de recogida</button>${d>=FIN_DIAS||L.length?'<button class="btn wa" data-act="recogFinWa">⚠️ Aviso final</button>':''}</div></div>`})():''}
   </div>
   ${respCard(it)}
   ${it.serie==='M'?msCard(it):facCard(it)+salCard(it)+envCard(it)}
@@ -1061,8 +1079,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v53',APP_FECHA='29/12/2026';
+const APP_VER='v54',APP_FECHA='29/12/2026';
 const NOVEDADES=[
+ ['v54','29/12/2026',['🎁 Aparatos donados: en Usados, botón «Registrar aparato donado». Documento de CESIÓN GRATUITA firmado por quien lo dona (es suyo, lícito, libre de cargas y lo cede gratis). Queda a la venta (REBU con coste 0 €) o, si marcas «Solo para piezas», en Para piezas.','📦 Aparatos sin recoger: en la ficha, cuadro «Sin recoger» con los días desde el aviso, el almacenaje acumulado y los avisos enviados. Botones «📩 Recordatorio de recogida» (desde 15 días) y «⚠️ Aviso final» (desde 60 días, con 15 días para recoger y la opción de contestar «LO CEDO»).','📋 Pendiente → «Avisados sin recoger» dice qué aviso toca a cada uno.']],
  ['v53','29/12/2026',['💬 Presupuesto más claro por WhatsApp: empieza por el nombre del cliente y «Le escribe MASMASTERS Servicio Técnico», con el aparato y el día que lo dejó, para que sepa quién le escribe.','👉 El cliente contesta con una palabra: SÍ (lo reparamos), NO (lo montamos y puede recogerlo) o LLAMADME.','⏱ Plazo para contestar (5 días desde el primer envío, se cambia en Ajustes), separado de la validez del precio (30 días): el mensaje y el PDF dicen «su aparato está abierto esperando su respuesta, contéstenos antes del…».','ℹ️ Nuevo cuadro «No incluido en el presupuesto» para avisos como «la báscula no pesa porque la carcasa está rota»: sale aparte en el mensaje y en el PDF.','📞 Si el cliente no contesta, a los 2 días hábiles el presupuesto sale en 📋 Pendiente → «Llamar hoy», con su teléfono y si ya acabó el plazo.','📌 El resguardo por WhatsApp pide al cliente que guarde el número como MASMASTERS: por ahí le llegará el presupuesto.','📅 Resguardo: la fecha prevista del presupuesto se pone a 5 días hábiles (sin fines de semana ni festivos), el máximo legal; antes eran 5 días naturales y podía caer en domingo. Si el cliente renuncia al presupuesto, el resguardo imprime «Entrega prevista del aparato reparado».','📷 Fotos al cliente: en la ficha, botón «📤 Enviar fotos por WhatsApp». Marca ☑ las que quieras (o ninguna para enviar todas). En el ordenador se descargan y se abre su chat; en el móvil se abre el menú de compartir.','📄 En el presupuesto, casilla «Añadir las fotos al PDF»: el PDF lleva una página más con hasta 6 fotos.']],
  ['v52','28/12/2026',['🗂 Tablero en el ordenador: todas las columnas en una sola fila a lo ancho de la pantalla, sin huecos a los lados; cada columna tiene su propia barra de desplazamiento y las vacías ocupan menos.','🛡 Corregido: lo traído al taller y entregado desde el 28/12/2026 lleva 3 meses de garantía (antes salía con 6 ese día).','🔴 Los botones de borrar y anular (como «Borrar entrada») llevan un contorno rojo más marcado.']],
  ['v51','28/12/2026',['🔎 Ayuda con buscador «¿Cómo…?»: escribe lo que quieres hacer (por ejemplo «borrar una entrada» o «enviar el resguardo por WhatsApp») o pulsa una de las preguntas frecuentes, y te lleva al punto exacto de la ayuda.','🤔 Nueva respuesta del cliente «Se lo está pensando», con fecha para volver a llamar (por defecto 3 días hábiles). Ese día sale arriba en 📋 Pendiente («📞 Llamar hoy») y la tarjeta del Tablero lleva 🤔. Aviso cuando el presupuesto pasa de 30 días (caducado).','💬 WhatsApp: el recuadro explica cómo adjuntar el PDF (arrastrarlo desde ⬇ / Ctrl+J o 📎 → Documento) y se quita el botón de arrastrar, que WhatsApp no aceptaba. Si pulsas otra vez, el PDF no se descarga de nuevo: ya no salen copias (1), (2)…']],
@@ -1219,7 +1238,8 @@ function vHelp(){
     <li><b>Retrasos:</b> la app vigila que ningún aparato pase más de ${RET_DIAS} días laborables en Pendiente de reparar, Aceptado, Rechazado (sin avisar) o Reparado (sin avisar). Naranja ⏳ desde el 3.er día, rojo ⛔ desde el 5.º, en la lista, en la ficha y en el aviso de arriba. Con el presupuesto enviado y sin respuesta 5 días, sale «📞 Llamar al cliente». El plazo del presupuesto tiene su propio aviso legal.</li>
     <li><b>Avisar «listo»:</b> envía el aviso por WhatsApp o email y apunta la fecha de hoy. Si avisas por teléfono, escribe la fecha a mano y pulsa «Guardar seguimiento».</li>
     <li><b>Almacenaje:</b> empieza 1 mes después del aviso: ${eur(c.alm)}/día (${eur(c.almGrande)}/día en aparatos grandes). La app lo calcula y lo muestra en rojo en la lista y en la ficha.</li>
-    <li><b>Entrega:</b> fecha de entrega y nº de factura. Guarda los resguardos y presupuestos al menos 6 meses.</li></ul>`)}
+    <li><b>Entrega:</b> fecha de entrega y nº de factura. Guarda los resguardos y presupuestos al menos 6 meses.</li>
+    <li><b>Sin recoger (v54):</b> desde 15 días después del aviso, la ficha ofrece «📩 Recordatorio de recogida»; desde 60 días, «⚠️ Aviso final», que da 15 días más y ofrece al cliente cedértelo contestando «LO CEDO». Los avisos quedan guardados con fecha. Si lo cede, regístralo en Usados → «🎁 Registrar aparato donado». Antes de deshacerte de un aparato abandonado, consúltalo con tu asesor.</li></ul>`)}
   ${sec('etiquetas','Etiquetas con el número de entrada',`<ul>
     <li>En la ficha del aparato elige cuántas etiquetas (0 a 4) y pulsa «Imprimir etiquetas». Con <b>0 (ninguna)</b> no se imprime nada y queda anotado en el resguardo que no lleva etiquetas. Cada etiqueta lleva el número en grande y, debajo, la fecha, el nombre del cliente y «1/3, 2/3…».</li>
     <li>Pega una en el cuerpo del aparato y otra en cada pieza que se separe (vaso, depósito, tapa…). El número queda anotado en el resguardo.</li>
@@ -1296,7 +1316,7 @@ function vHelp(){
     <li>Escanear el código del documento de compra o de la factura abre la ficha del usado.</li>
     <li>Extranjeros: elige el <b>tipo de documento</b> (pasaporte o documento extranjero) junto a la casilla; así no se comprueba la letra y el papel pone «Pasaporte nº». El NIE (X, Y, Z) sí se comprueba. Los números de IVA de empresas de la UE se reconocen y se pueden comprobar en VIES.</li>
     <li>Al escribir un DNI o NIF ya conocido (de otra entrada, compra o factura), la app rellena los datos vacíos. Si la letra no cuadra, avisa en rojo.</li></ul>
-    <div class="tip">Antes de empezar: marca el REBU en el modelo 036 con tu asesoría y ejecuta el supabase.sql nuevo (tabla de usados).</div>`)}
+    <div class="tip">Antes de empezar: marca el REBU en el modelo 036 con tu asesoría y ejecuta el supabase.sql nuevo (tabla de usados).</div><p><b>Aparatos donados:</b> botón «🎁 Registrar aparato donado». Datos de quien lo dona (nombre, DNI, domicilio), el aparato y si es solo para piezas. Firma un documento de cesión gratuita (sale con el mismo número de serie C de las compras). Si lo vendes, la factura REBU toma como coste 0 €.</p>`)}
   ${sec('gastos','Gastos, justificantes y trimestre (303, 115, 111)',`<ul>
     <li><b>Resúmenes anuales (390, 180, 190 y 347):</b> abajo del todo en Gastos, elige el año. La app suma los cuatro trimestres y lista los arrendadores, profesionales y clientes o proveedores de más de 3.005,06 €. Descárgalo en Excel / CSV para presentarlo en enero (347: hasta el 1 de marzo) o enviarlo al asesor.</li>
     <li><b>Entrar:</b> la pestaña «Gastos» se ve siempre; la primera vez pide la contraseña del Modo Dios y queda abierta hasta cerrar la app.</li>
@@ -1814,7 +1834,7 @@ function verDoc(d,nombre,titulo){
   dl.showModal();
 }
 /* ---------- envíos por WhatsApp (en este aparato o en el móvil del taller) ---------- */
-const ENVN={resp:'respuesta por WhatsApp',resgMail:'resguardo por email',presuMail:'presupuesto por email',facMail:'factura por email',resg:'resguardo en PDF',presu:'presupuesto en PDF',presuTxt:'presupuesto por WhatsApp',fac:'factura en PDF',aviso:'aviso «listo» por WhatsApp'};
+const ENVN={resp:'respuesta por WhatsApp',resgMail:'resguardo por email',presuMail:'presupuesto por email',facMail:'factura por email',resg:'resguardo en PDF',presu:'presupuesto en PDF',presuTxt:'presupuesto por WhatsApp',fac:'factura en PDF',aviso:'aviso «listo» por WhatsApp',recog:'recordatorio de recogida',recogFin:'aviso final de recogida'};
 const colaPosible=()=>!!(SB&&cloudOn()&&DB.cfg.waMovil&&!WAT);
 async function okDigital(it){if(it.op?.digital)return true;return confirmar('El cliente no marcó en el resguardo que acepta recibir documentos por WhatsApp o email. ¿Enviar igualmente?')}
 function elegir(msg,opts){return new Promise(ok=>{const d=$('#dlg');d.onclose=null;d.innerHTML=`<p style="margin-top:0;white-space:pre-line">${esc(msg)}</p><div class="bar" style="flex-direction:column;align-items:stretch">${opts.map(([v,t,c])=>`<button class="btn ${c||''}" value="${v}">${t}</button>`).join('')}<button class="btn" value="">Cancelar</button></div>`;d.onclick=e=>{const b=e.target.closest('button');if(b){d.close();ok(b.value||null)}};d.showModal()})}
@@ -1842,6 +1862,7 @@ async function ejecutarEnvio(it,k,x={}){
   if(k==='presuTxt'){ok=abrirWa(it.cli.tel,presuTexto(it));if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'WhatsApp'})}}
   if(k==='fac'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await compartirPDF(facDoc(f),'Factura '+f.num+'.pdf',facTexto(f,true),it.cli.tel,hola)}
   if(k==='resp'){ok=abrirWa(it.cli.tel,x.txt||'')}
+  if(k==='recog'||k==='recogFin'){ok=abrirWa(it.cli.tel,recogTexto(it,k==='recogFin'));if(ok)(it.recAvisos=it.recAvisos||[]).push({f:today(),t:k})}
   if(k==='aviso'){ok=abrirWa(it.cli.tel,avisoTexto(it));if(ok&&!it.fAviso){it.fAviso=today();toast('Aviso registrado con fecha de hoy')}}
   if(ok)log(it,'Enviado: '+ENVN[k]+(x.fac?' '+x.fac:'')+(x.qs?' ('+x.qs+')':'')+(WAT?' (móvil del taller)':''));
   return ok;
@@ -2275,6 +2296,7 @@ document.addEventListener('click',async e=>{
     case'recogido':{it.op.recPend=false;it.op.fRecogido=today();log(it,'Recogido en domicilio: '+fd(today()));await save();render();toast('Aparato recogido: ya está en el taller');break}
     case'repHoy':{it.fRep=today();if(it.piezas?.on){it.piezas.on=false;it.piezas.hasta=today()}log(it,'Reparado: '+fd(it.fRep));await save();render();toast('Marcado como reparado');break}
     case'avisoWa':if(!it.cli.tel){toast('El cliente no tiene teléfono');break}await enviarWa(it,'aviso');break;
+    case'recogWa':case'recogFinWa':if(!it.cli.tel){toast('El cliente no tiene teléfono');break}await enviarWa(it,a==='recogWa'?'recog':'recogFin');break;
     case'avisoMail':{
       const ok=a==='avisoWa'?false:abrirMail(it.cli.email,'Su aparato '+it.code+' está listo',avisoTexto(it));
       if(ok){log(it,'Aviso «listo» enviado por '+(a==='avisoWa'?'WhatsApp':'email'));if(!it.fAviso){it.fAviso=today();toast('Aviso registrado con fecha de hoy')}await save();render()}break}

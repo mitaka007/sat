@@ -31,18 +31,20 @@ async function syncUsados(){
 function vUsados(){
   const L=USD().filter(u=>!u.deleted),st=L.filter(u=>u.estado==='stock'),vd=L.filter(u=>u.estado==='vendido').slice(-30).reverse(),pz=L.filter(u=>u.estado==='piezas').slice(-30).reverse();
   const fila=u=>{const f=uFacActiva(u);return`<div class="it" data-uir="${esc(u.id)}" style="cursor:pointer"><div class="c">${esc(u.compra.num||'(sin documento)')} <span class="note">${fd(u.compra.fecha)}</span></div>
-    <div><b>${esc(uAp(u))}</b><br><span class="note">Comprado a ${esc(u.compra.vend.nombre)} por ${eur(u.compra.precio)}${f?' · vendido '+fd(f.fecha)+' por '+eur(f.total)+' ('+esc(f.num)+')':''}</span></div></div>`};
+    <div><b>${u.compra.donacion?'🎁 ':''}${esc(uAp(u))}</b><br><span class="note">${u.compra.donacion?'Donado por '+esc(u.compra.vend.nombre):'Comprado a '+esc(u.compra.vend.nombre)+' por '+eur(u.compra.precio)}${f?' · vendido '+fd(f.fecha)+' por '+eur(f.total)+' ('+esc(f.num)+')':''}</span></div></div>`};
   return`<h2>Usados <span class="note" style="font-weight:400">compra a particulares y venta</span></h2>
   ${usadosErr?`<div class="warn">${esc(usadosErr)}</div>`:''}
-  <div class="bar" style="margin-bottom:10px"><button class="btn p" data-uact="nueva">➕ Comprar un aparato usado</button></div>
+  <div class="bar" style="margin-bottom:10px"><button class="btn p" data-uact="nueva">➕ Comprar un aparato usado</button><button class="btn" data-uact="donado">🎁 Registrar aparato donado</button></div>
   <div class="card"><h3 style="margin-top:0">A la venta (${st.length})</h3>${st.map(fila).join('')||'<p class="note">No hay aparatos usados a la venta.</p>'}</div>
   ${pz.length?`<div class="card"><h3 style="margin-top:0">Comprados para piezas (últimos)</h3>${pz.map(fila).join('')}</div>`:''}
   <div class="card"><h3 style="margin-top:0">Vendidos (últimos)</h3>${vd.map(fila).join('')||'<p class="note">Todavía no se ha vendido ninguno.</p>'}</div>
   ${rebuLibroCard()}`;
 }
+let DONA=false;
 function vUsadoNuevo(){
-  return`<h2>Comprar un aparato usado a un particular</h2>
-  <div class="card"><h3 style="margin-top:0">Vendedor (particular)</h3><div class="grid">
+  return`<h2>${DONA?'🎁 Aparato donado (cesión gratuita)':'Comprar un aparato usado a un particular'}</h2>
+  ${DONA?'<p class="note">Para aparatos que un cliente te regala o deja para piezas. Se hace un documento de cesión gratuita firmado por quien lo dona: así queda claro que el aparato es de la empresa y se puede reparar y vender (REBU, coste 0 €) o aprovechar para piezas.</p>':''}
+  <div class="card"><h3 style="margin-top:0">${DONA?'Quien lo dona (particular)':'Vendedor (particular)'}</h3><div class="grid">
     ${F('uv_nombre','Nombre y apellidos *','')}${F('uv_dni','DNI / NIE / pasaporte *','','autocapitalize="characters"')}${S('uv_dtipo','Tipo de documento','nif',DTIPOS)}
     ${F('uv_dom','Domicilio *','','w2')}${F('uv_cp','Código postal y población *','')}${F('uv_tel','Teléfono','','type="tel"')}</div>
     <p class="note" style="margin-bottom:0">Si vende una empresa o un autónomo, debe darte su factura: este documento es solo para particulares.</p></div>
@@ -50,12 +52,12 @@ function vUsadoNuevo(){
     <div class="w2" style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn" style="display:inline-flex;flex-direction:row;cursor:pointer">📷 Leer la placa<input type="file" id="placain" accept="image/*" capture="environment" hidden></label><label class="btn" style="display:inline-flex;flex-direction:row;cursor:pointer">📷 Reconocer Thermomix<input type="file" id="recin" accept="image/*" capture="environment" hidden></label></div>
     ${CB('a_tipo','Tipo de aparato *','')}${CB('a_marca','Marca','')}${CB('a_modelo','Modelo','')}${F('a_nserie','Nº de serie','')}
     ${F('u_desc','Estado / accesorios (opcional)','','w2 placeholder="Ej.: con vaso, tapa y cubilete; funciona"')}</div></div>
-  <div class="card"><h3 style="margin-top:0">Compra</h3><div class="grid">
-    ${F('u_precio','Precio pagado (€) *','','inputmode="decimal"')}${S('u_pago','Forma de pago','Efectivo',[['Efectivo','Efectivo'],['Transferencia','Transferencia'],['Bizum','Bizum']])}
+  <div class="card"><h3 style="margin-top:0">${DONA?'Donación':'Compra'}</h3><div class="grid">
+    ${DONA?`<label class="chk w2"><input type="checkbox" id="u_piezas"> Solo para piezas (no se va a vender entero)</label>`:F('u_precio','Precio pagado (€) *','','inputmode="decimal"')+S('u_pago','Forma de pago','Efectivo',[['Efectivo','Efectivo'],['Transferencia','Transferencia'],['Bizum','Bizum']])}
     ${F('u_fecha','Fecha','' +today(),'type="date"')}</div>
-    <p class="note">El vendedor firmará que el aparato es suyo, de procedencia lícita y libre de cargas, y que recibe el precio.</p>
+    <p class="note">${DONA?'Quien lo dona firmará que el aparato es suyo, de procedencia lícita y libre de cargas, y que lo cede gratis a la empresa.':'El vendedor firmará que el aparato es suyo, de procedencia lícita y libre de cargas, y que recibe el precio.'}</p>
     ${today()<facInicio()&&!diosOn()?`<div class="warn">Los documentos de compra empiezan el <b>${fd(facInicio())}</b>, como las facturas. Hasta entonces puedes ver el borrador.</div>`:''}
-    <div class="bar" style="margin-top:8px"><button class="btn" data-uact="cancelar">Cancelar</button><button class="btn" data-uact="borrador">👁 Ver borrador</button><button class="btn p" data-uact="comprar">✍ Firmar y emitir documento de compra</button></div></div>`;
+    <div class="bar" style="margin-top:8px"><button class="btn" data-uact="cancelar">Cancelar</button><button class="btn" data-uact="borrador">👁 Ver borrador</button><button class="btn p" data-uact="comprar">✍ ${DONA?'Firmar y emitir documento de cesión':'Firmar y emitir documento de compra'}</button></div></div>`;
 }
 function vUsado(){
   const u=USD().find(x=>x.id===curU);if(!u)return'<p>No encontrado.</p>';
@@ -74,8 +76,8 @@ function vUsado(){
     <div class="bar" style="margin-top:8px"><button class="btn" data-uact="verventa">👁 Ver borrador</button><button class="btn p" data-uact="vender">🧾 Emitir factura de venta</button></div></div>`;
   }
   return`<h2>${esc(uAp(u))}</h2><p class="note" style="margin-top:-6px">${UEST[u.estado]||u.estado}${u.ap.desc?' · '+esc(u.ap.desc):''}</p>
-  <div class="card"><h3 style="margin-top:0">Compra</h3>
-    <p>Documento <b>${esc(c.num)}</b> · ${fd(c.fecha)} · <b>${eur(c.precio)}</b> (${esc(c.pago)})<br>Vendedor: ${esc(c.vend.nombre)} · ${c.vend.dtipo==='pas'?'pasaporte ':c.vend.dtipo==='ext'?'doc. ':''}${esc(c.vend.dni)}<br><span class="note">${esc(c.vend.dom)}, ${esc(c.vend.cp)}${c.vend.tel?' · '+esc(c.vend.tel):''}</span></p>
+  <div class="card"><h3 style="margin-top:0">${c.donacion?'🎁 Donación':'Compra'}</h3>
+    <p>Documento <b>${esc(c.num)}</b> · ${fd(c.fecha)} · <b>${c.donacion?'cesión gratuita':eur(c.precio)+'</b> ('+esc(c.pago)+')<b>'}</b><br>${c.donacion?'Donado por':'Vendedor'}: ${esc(c.vend.nombre)} · ${c.vend.dtipo==='pas'?'pasaporte ':c.vend.dtipo==='ext'?'doc. ':''}${esc(c.vend.dni)}<br><span class="note">${esc(c.vend.dom)}, ${esc(c.vend.cp)}${c.vend.tel?' · '+esc(c.vend.tel):''}</span></p>
     <div class="bar"><button class="btn" data-uact="vercompra">👁 Ver / imprimir / PDF</button>${(u.estado==='stock'||u.estado==='piezas')&&!fs.length?'<button class="btn d" data-uact="anularcompra">Anular compra…</button>':''}</div>
     ${c.anulada?`<div class="warn">Compra anulada: ${esc(c.anulada)}</div>`:''}</div>
   ${fs.length?`<div class="card"><h3 style="margin-top:0">Facturas de venta</h3><ul style="padding-left:18px;margin:0">${lista}</ul></div>`:''}
@@ -85,20 +87,21 @@ function vUsado(){
 }
 
 /* ---------- documentos ---------- */
+const UDECL_D='Declaro que el aparato descrito es de mi propiedad, de procedencia lícita y libre de cargas, y que lo cedo gratuitamente y de forma definitiva a la empresa, que podrá repararlo, venderlo, aprovechar sus piezas o reciclarlo. No recibo ningún pago por él.';
 const UDECL='El vendedor declara que es el propietario legítimo del aparato descrito, que no procede de ninguna actividad ilícita, que lo vende libre de cargas y que recibe en este acto el precio indicado. Transmite la propiedad a la empresa compradora.';
 function compraDoc(u,borrador){
   const e=DB.cfg.empresa,c=u.compra;
   return{css:PRESU_CSS+`.doc .wm{position:absolute;top:110mm;left:0;right:0;text-align:center;font-size:48pt;color:rgba(180,35,24,.18);transform:rotate(-24deg);font-weight:700}.doc .page{position:relative}.doc .pie{margin-top:6mm;font-size:8.5pt;color:#444}.doc .two>div{min-width:0}.doc .fir img{display:block;height:24mm;max-width:100%;object-fit:contain;object-position:left center;border-bottom:1px solid #999}`,title:'Documento de compra '+(c.num||''),
   pages:[`<div class="page">${borrador?'<div class="wm">BORRADOR · SIN VALIDEZ</div>':''}
-  <div class="hd">${LOGO}<div class="co"><b>${esc(e.nombre)}</b>NIF ${esc(e.cif)}<br>${esc(e.dir)} · ${esc(e.cp)}</div><div class="tt"><h1>DOCUMENTO DE COMPRA</h1><div>Nº <b>${esc(c.num||'(sin número)')}</b></div><div>Fecha: ${fd(c.fecha)}</div>${c.num?bcDocHTML(c.num):''}</div></div>
-  <div class="two"><div class="box"><h2>Comprador</h2><b>${esc(e.nombre)}</b><br>NIF: ${esc(e.cif)}<br>${esc(e.dir)}, ${esc(e.cp)}</div>
-  <div class="box"><h2>Vendedor (particular)</h2><b>${esc(c.vend.nombre)}</b><br>${c.vend.dtipo==='pas'?'Pasaporte nº':c.vend.dtipo==='ext'?'Doc. identidad nº':'DNI/NIE'}: ${esc(c.vend.dni)}<br>${esc(c.vend.dom)}, ${esc(c.vend.cp)}${c.vend.tel?'<br>Tel.: '+esc(c.vend.tel):''}</div></div>
-  <div class="sec"><table><tr><th>Bien adquirido (usado)</th><th class="n">Precio</th></tr><tr><td>${esc(uAp(u))}${u.ap.desc?'<br><span style="font-size:9pt">'+esc(u.ap.desc)+'</span>':''}</td><td class="n">${eur(c.precio)}</td></tr></table>
-  <table class="totp"><tr class="b"><td>TOTAL PAGADO</td><td class="n">${eur(c.precio)}</td></tr></table></div>
-  <p>Forma de pago: <b>${esc(c.pago)}</b></p>
-  <div class="sec"><p>${esc(UDECL)}</p></div>
-  <div class="two"><div class="box fir"><h2>Firma del vendedor</h2>${c.firma?.web?`Aceptado por escrito en la web<br><b>${esc(c.vend.nombre)}</b> · ${esc(c.vend.dni)}<br>${new Date(c.firma.t).toLocaleString('es-ES')}`:c.firma?`<img src="${c.firma.img}" alt="Firma"><br><span style="font-size:8pt">${esc(c.vend.nombre)} · ${new Date(c.firma.t).toLocaleString('es-ES')}</span>`:'<br><br><br>'}</div><div class="box"><h2>Por la empresa</h2><br><br>${esc(c.por||'')}</div></div>
-  <div class="pie">${u.piezas?'Adquisición a un particular de un aparato usado para aprovechar sus piezas'+(u.entrada?' (entrada '+esc(u.entrada)+')':'')+'.':'Adquisición a un particular de un bien usado para su reventa, acogido al régimen especial de los bienes usados (arts. 135 a 139 de la Ley 37/1992 del IVA).'} Operación no sujeta a IVA por parte del vendedor.${c.anulada?'<br><b>DOCUMENTO ANULADO: '+esc(c.anulada)+'</b>':''}</div>
+  <div class="hd">${LOGO}<div class="co"><b>${esc(e.nombre)}</b>NIF ${esc(e.cif)}<br>${esc(e.dir)} · ${esc(e.cp)}</div><div class="tt"><h1>${c.donacion?'CESIÓN GRATUITA':'DOCUMENTO DE COMPRA'}</h1><div>Nº <b>${esc(c.num||'(sin número)')}</b></div><div>Fecha: ${fd(c.fecha)}</div>${c.num?bcDocHTML(c.num):''}</div></div>
+  <div class="two"><div class="box"><h2>${c.donacion?'Recibe':'Comprador'}</h2><b>${esc(e.nombre)}</b><br>NIF: ${esc(e.cif)}<br>${esc(e.dir)}, ${esc(e.cp)}</div>
+  <div class="box"><h2>${c.donacion?'Cede (particular)':'Vendedor (particular)'}</h2><b>${esc(c.vend.nombre)}</b><br>${c.vend.dtipo==='pas'?'Pasaporte nº':c.vend.dtipo==='ext'?'Doc. identidad nº':'DNI/NIE'}: ${esc(c.vend.dni)}<br>${esc(c.vend.dom)}, ${esc(c.vend.cp)}${c.vend.tel?'<br>Tel.: '+esc(c.vend.tel):''}</div></div>
+  <div class="sec"><table><tr><th>${c.donacion?'Bien cedido (usado)':'Bien adquirido (usado)'}</th><th class="n">Precio</th></tr><tr><td>${esc(uAp(u))}${u.ap.desc?'<br><span style="font-size:9pt">'+esc(u.ap.desc)+'</span>':''}</td><td class="n">${c.donacion?'Gratuito':eur(c.precio)}</td></tr></table>
+  ${c.donacion?'':`<table class="totp"><tr class="b"><td>TOTAL PAGADO</td><td class="n">${eur(c.precio)}</td></tr></table>`}</div>
+  ${c.donacion?'':`<p>Forma de pago: <b>${esc(c.pago)}</b></p>`}
+  <div class="sec"><p>${esc(c.donacion?UDECL_D:UDECL)}</p></div>
+  <div class="two"><div class="box fir"><h2>${c.donacion?'Firma de quien cede':'Firma del vendedor'}</h2>${c.firma?.web?`Aceptado por escrito en la web<br><b>${esc(c.vend.nombre)}</b> · ${esc(c.vend.dni)}<br>${new Date(c.firma.t).toLocaleString('es-ES')}`:c.firma?`<img src="${c.firma.img}" alt="Firma"><br><span style="font-size:8pt">${esc(c.vend.nombre)} · ${new Date(c.firma.t).toLocaleString('es-ES')}</span>`:'<br><br><br>'}</div><div class="box"><h2>Por la empresa</h2><br><br>${esc(c.por||'')}</div></div>
+  <div class="pie">${c.donacion?'Cesión gratuita a la empresa de un aparato usado'+(u.piezas?' para aprovechar sus piezas':', que podrá repararse y venderse en el régimen especial de los bienes usados (coste de adquisición 0 €)')+'. No hay contraprestación.':u.piezas?'Adquisición a un particular de un aparato usado para aprovechar sus piezas'+(u.entrada?' (entrada '+esc(u.entrada)+')':'')+'.':'Adquisición a un particular de un bien usado para su reventa, acogido al régimen especial de los bienes usados (arts. 135 a 139 de la Ley 37/1992 del IVA).'} Operación no sujeta a IVA por parte del vendedor.${c.anulada?'<br><b>DOCUMENTO ANULADO: '+esc(c.anulada)+'</b>':''}</div>
   </div>`]};
 }
 function ventaBorrador(u,o){
@@ -178,7 +181,7 @@ function rebuCSV(d,h){
 function uLeerCompra(){
   return{vend:{nombre:V('uv_nombre').trim(),dni:V('uv_dni').trim().toUpperCase(),dtipo:V('uv_dtipo'),dom:V('uv_dom').trim(),cp:V('uv_cp').trim(),tel:V('uv_tel').trim()},
     ap:{tipo:V('a_tipo').trim(),marca:V('a_marca').trim(),modelo:V('a_modelo').trim(),nserie:V('a_nserie').trim(),desc:V('u_desc').trim()},
-    precio:r2(num(V('u_precio'))),pago:V('u_pago'),fecha:V('u_fecha')||today()};
+    precio:DONA?0:r2(num(V('u_precio'))),pago:DONA?'—':V('u_pago'),fecha:V('u_fecha')||today(),piezas:DONA&&!!$('#u_piezas')?.checked};
 }
 function uLeerVenta(){return{nombre:V('uc_nombre').trim(),nif:V('uc_nif').trim().toUpperCase(),dtipo:V('uc_dtipo'),dom:V('uc_dom').trim(),cp:V('uc_cp').trim(),precio:V('uc_precio'),pago:V('uc_pago'),gar:V('uc_gar'),fecha:V('uc_fecha')||today(),gen:V('uc_gen')}}
 function uAvisoVenta(u){
@@ -194,13 +197,13 @@ document.addEventListener('change',e=>{if(view==='usado'&&e.target.closest('#mai
 document.addEventListener('click',async e=>{
   const r=e.target.closest('[data-uir]');if(r&&view==='usados'){curU=r.dataset.uir;go('usado');return}
   const b=e.target.closest('[data-uact]');if(!b)return;const a=b.dataset.uact,u=USD().find(x=>x.id===curU);
-  if(a==='nueva'){SALCOMPRA=null;go('usadoNuevo');return}
+  if(a==='nueva'||a==='donado'){SALCOMPRA=null;DONA=a==='donado';go('usadoNuevo');return}
   if(a==='cancelar'||a==='volver'){go('usados');return}
   if(a==='libro'){bajar(new Blob([rebuCSV(V('ur_d'),V('ur_h'))],{type:'text/csv;charset=utf-8'}),'Libro REBU '+V('ur_d')+' a '+V('ur_h')+'.csv');return}
   if(a==='borrador'||a==='comprar'){
     const c=uLeerCompra(),falta=[];
-    if(!c.vend.nombre)falta.push('nombre');if(!c.vend.dni)falta.push('DNI');if(!c.vend.dom)falta.push('domicilio');if(!c.vend.cp)falta.push('CP y población');if(!c.ap.tipo)falta.push('tipo de aparato');if(!(c.precio>0))falta.push('precio');
-    const nu={id:uid(),estado:'stock',ap:c.ap,compra:{fecha:c.fecha,vend:c.vend,precio:c.precio,pago:c.pago,num:''},facturas:[],hist:[]};
+    if(!c.vend.nombre)falta.push('nombre');if(!c.vend.dni)falta.push('DNI');if(!c.vend.dom)falta.push('domicilio');if(!c.vend.cp)falta.push('CP y población');if(!c.ap.tipo)falta.push('tipo de aparato');if(!DONA&&!(c.precio>0))falta.push('precio');
+    const nu={id:uid(),estado:c.piezas?'piezas':'stock',...(c.piezas?{piezas:true}:{}),ap:c.ap,compra:{fecha:c.fecha,vend:c.vend,precio:c.precio,pago:c.pago,num:'',...(DONA?{donacion:true}:{})},facturas:[],hist:[]};
     const sal=SALCOMPRA&&DB.items.find(i=>i.id===SALCOMPRA&&i.salida?.tipo==='venta');if(sal)Object.assign(nu,{estado:'piezas',piezas:true,entrada:sal.code});
     if(a==='borrador'){verDoc(compraDoc(nu,true),'Borrador compra.pdf','Borrador del documento de compra');return}
     if(falta.length){toast('Falta: '+falta.join(', '));return}
@@ -208,14 +211,14 @@ document.addEventListener('click',async e=>{
     if(esCIF(c.vend.dni)&&!(await confirmar('Ese NIF parece de una empresa. A una empresa o autónomo hay que pedirle su factura, no hacer documento de compra. ¿Seguir igualmente?')))return;
     if(today()<facInicio()){if(!diosOn()){toast('Los documentos de compra empiezan el '+fd(facInicio()));return}if(!(await confirmar('⚡ MODO DIOS: documento de compra antes del '+fd(facInicio())+'. ¿Seguir?')))return}
     const enWeb=sal?.salidaAcep?.medio==='web'&&r2(num(sal.salida.precio))===c.precio;
-    const img=enWeb?'web':await abrirPad('Firma del vendedor · compra de '+apTxt(c.ap),`${c.vend.nombre} (${c.vend.dni}) vende a ${DB.cfg.empresa.nombre} el aparato ${apTxt(c.ap)}${c.ap.nserie?' (S/N '+c.ap.nserie+')':''} por ${eur(c.precio)}, pagados en ${c.pago.toLowerCase()}. ${UDECL}`);
+    const img=enWeb?'web':DONA?await abrirPad('Firma de quien dona · '+apTxt(c.ap),`${c.vend.nombre} (${c.vend.dni}) cede gratuitamente a ${DB.cfg.empresa.nombre} el aparato ${apTxt(c.ap)}${c.ap.nserie?' (S/N '+c.ap.nserie+')':''}. ${UDECL_D}`):await abrirPad('Firma del vendedor · compra de '+apTxt(c.ap),`${c.vend.nombre} (${c.vend.dni}) vende a ${DB.cfg.empresa.nombre} el aparato ${apTxt(c.ap)}${c.ap.nserie?' (S/N '+c.ap.nserie+')':''} por ${eur(c.precio)}, pagados en ${c.pago.toLowerCase()}. ${UDECL}`);
     if(!img){toast('Sin firma no se emite el documento');return}
     try{nu.compra.num=await facNumero('C')}catch(x){toast(x.message);return}
     const pr=persona(YO);nu.compra.por=pr?pr.nombre:'';nu.compra.firma=enWeb?{web:true,t:sal.salidaAcep.t}:{img,t:new Date().toISOString()};nu.compra.emitida=new Date().toISOString();
-    uLog(nu,'Comprado a '+c.vend.nombre+' por '+eur(c.precio)+' · documento '+nu.compra.num);uTouch(nu);USD().push(nu);if(sal){const o=DB.items.find(i=>i.id===sal.id);salCerrar(o,'Comprado para piezas por '+eur(c.precio)+' · documento '+nu.compra.num);o.salida.compra=nu.compra.num;SALCOMPRA=null}await save();curU=nu.id;go('usado');
-    toast('Documento de compra '+nu.compra.num+' emitido');verDoc(compraDoc(nu),'Compra '+nu.compra.num+'.pdf','Documento de compra '+nu.compra.num);return}
+    uLog(nu,DONA?'Donado por '+c.vend.nombre+' · documento de cesión '+nu.compra.num:'Comprado a '+c.vend.nombre+' por '+eur(c.precio)+' · documento '+nu.compra.num);DONA=false;uTouch(nu);USD().push(nu);if(sal){const o=DB.items.find(i=>i.id===sal.id);salCerrar(o,'Comprado para piezas por '+eur(c.precio)+' · documento '+nu.compra.num);o.salida.compra=nu.compra.num;SALCOMPRA=null}await save();curU=nu.id;go('usado');
+    toast((nu.compra.donacion?'Documento de cesión ':'Documento de compra ')+nu.compra.num+' emitido');verDoc(compraDoc(nu),(nu.compra.donacion?'Cesión ':'Compra ')+nu.compra.num+'.pdf','Documento de compra '+nu.compra.num);return}
   if(!u)return;
-  if(a==='vercompra'){verDoc(compraDoc(u),'Compra '+u.compra.num+'.pdf','Documento de compra '+u.compra.num);return}
+  if(a==='vercompra'){verDoc(compraDoc(u),(u.compra.donacion?'Cesión ':'Compra ')+u.compra.num+'.pdf','Documento de compra '+u.compra.num);return}
   if(a==='anularcompra'){const m=prompt('Motivo de la anulación (el documento se conserva con la marca ANULADO):','');if(!m||!m.trim())return;
     u.compra.anulada=m.trim()+' ('+fd(today())+')';u.estado='anulado';uLog(u,'Compra anulada: '+m.trim());uTouch(u);await save();render();return}
   if(a==='verventa'){const o=uLeerVenta();if(!(num(o.precio)>0)){toast('Pon el precio de venta');return}const f=ventaBorrador(u,o);verDoc(ventaDoc(f,true),'Borrador venta.pdf','Borrador de la factura de venta');return}
