@@ -217,7 +217,7 @@ async function loadFotos(id){
     FOTOS[id]=data||[];
   }
   if(cur!==id||!$('#fotobox'))return;
-  $('#fotobox').innerHTML=FOTOS[id].map((f,i)=>`<figure><img src="${f.data}" alt="Foto ${i+1}"><button data-fid="${esc(f.id)}" aria-label="Borrar foto">✕</button></figure>`).join('')||'<span class="note">Sin fotos. Haz 2 o 3 al recibir el aparato.</span>';
+  $('#fotobox').innerHTML=FOTOS[id].map((f,i)=>`<figure><input type="checkbox" class="fsel" data-fsel="${i}" title="Marcar para enviar" aria-label="Marcar foto ${i+1} para enviar"><img src="${f.data}" alt="Foto ${i+1}"><button data-fid="${esc(f.id)}" aria-label="Borrar foto">✕</button></figure>`).join('')||'<span class="note">Sin fotos. Haz 2 o 3 al recibir el aparato.</span>';
 }
 setInterval(()=>{if(document.visibilityState==='visible')sync()},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
@@ -390,6 +390,8 @@ function envio1(it){const e=(it.presu?.envios||[])[0];return e?.f?String(e.f).sl
 function envioUlt(it){const e=(it.presu?.envios||[]).at(-1);return e?.f?String(e.f).slice(0,10):''}
 function respHasta(it){let d=addD(envio1(it)||today(),num(DB.cfg.plazoResp)||5);while(!habil(d))d=addD(d,1);return d}
 function llamarSinResp(it){const u=envioUlt(it);return u?addHab(u,2):''}
+function fotosDe(it){return (cloudOn()?(FOTOS[it.id]||[]).map(f=>f.data):(it.fotos||[])).filter(Boolean)}
+function fotosMarcadas(it){const all=fotosDe(it),m=[...document.querySelectorAll('.fsel:checked')].map(x=>+x.dataset.fsel).filter(i=>all[i]);return m.length?m.map(i=>all[i]):all}
 function nombrePila(it){const w=String(it.cli?.nombre||'').trim().split(/\s+/)[0]||'';return w?w.charAt(0).toUpperCase()+w.slice(1).toLowerCase():''}
 const piensa=it=>it.acept?.estado==='piensa'&&!it.fRep&&!it.fEntrega;
 function habilesEntre(a,b){let n=0,d=a;while(d<b){d=addD(d,1);if(habil(d))n++}return n}
@@ -993,12 +995,14 @@ function vFicha(it){
     <button class="btn" data-act="etq">🏷 Imprimir etiquetas</button><button class="hl" data-help="etiquetas" aria-label="Ayuda">?</button></div></div>
 
   <div class="card"><h3>Fotos de entrada<button class="hl" data-help="fotos" aria-label="Ayuda">?</button></h3>
-    ${cloudOn()?'<div class="fotos" id="fotobox"><span class="note">Cargando fotos…</span></div>':`<div class="fotos">${(it.fotos||[]).map((f,i)=>`<figure><img src="${f}" alt="Foto ${i+1}"><button data-fdel="${i}" aria-label="Borrar foto">✕</button></figure>`).join('')||'<span class="note">Sin fotos. Haz 2 o 3 al recibir el aparato.</span>'}</div>`}
-    <label class="btn" style="margin-top:10px;display:inline-flex">📷 Añadir fotos<input type="file" id="fotoin" accept="image/*" capture="environment" multiple hidden></label></div>
+    ${cloudOn()?'<div class="fotos" id="fotobox"><span class="note">Cargando fotos…</span></div>':`<div class="fotos">${(it.fotos||[]).map((f,i)=>`<figure><input type="checkbox" class="fsel" data-fsel="${i}" title="Marcar para enviar" aria-label="Marcar foto ${i+1} para enviar"><img src="${f}" alt="Foto ${i+1}"><button data-fdel="${i}" aria-label="Borrar foto">✕</button></figure>`).join('')||'<span class="note">Sin fotos. Haz 2 o 3 al recibir el aparato.</span>'}</div>`}
+    <div class="bar" style="margin-top:10px"><label class="btn" style="display:inline-flex">📷 Añadir fotos<input type="file" id="fotoin" accept="image/*" capture="environment" multiple hidden></label><button class="btn wa" data-act="fotosWa">📤 Enviar fotos por WhatsApp</button></div>
+    <div class="note">Marca ☑ las fotos que quieres enviar; si no marcas ninguna, se envían todas.</div></div>
 
   <div class="card"><h3>${it.op?.presu?'Presupuesto':'Importe de la reparación (sin presupuesto previo)'} · tarifa ${esc(s.nombre)}: ${eur(s.tarifa)}/h + IVA<button class="hl" data-help="presupuesto" aria-label="Ayuda">?</button></h3>
     <label>Diagnóstico de la avería<textarea id="p_diag">${esc(p.diag)}</textarea></label>
     <label>ℹ️ No incluido en el presupuesto (opcional) <span class="note">· p. ej. «La báscula no pesa bien porque la carcasa inferior está rota. Si quiere, se lo presupuestamos aparte.» Sale separado, para que no se confunda con lo que se cobra.</span><textarea id="p_noinc" rows="2">${esc(p.noinc||'')}</textarea></label>
+    <label class="chk"><input type="checkbox" id="p_fotos"${p.fotosPdf?' checked':''}> 📷 Añadir las fotos al PDF del presupuesto (las marcadas ☑, o todas)</label>
     <table class="ln"><thead><tr><th>Tipo</th><th>Descripción</th><th>Cant. / horas</th><th>Precio sin IVA</th><th>Con IVA</th><th></th></tr></thead><tbody>${lineas}</tbody></table>
     <div class="bar" style="margin:10px 0"><button class="btn" data-add="mo">+ Mano de obra</button><button class="btn" data-add="rep">+ Repuesto</button><button class="btn" data-add="otro">+ Otro</button>
       <select id="plt" style="flex:0 1 220px"><option value="">${plantillas().length?'📋 Plantilla…':'📋 (sin plantillas)'}</option>${plantillas().map((x,i)=>`<option value="${i}">${esc(x.n)}</option>`).join('')}</select><button class="btn" data-act="pltAdd">Añadir</button><button class="btn" data-act="pltSave" title="Guarda estas líneas como plantilla">💾 Guardar como plantilla</button></div>
@@ -1059,7 +1063,7 @@ function totHTML(it){
 /* módulo control → js/mod-control.js */
 const APP_VER='v53',APP_FECHA='29/12/2026';
 const NOVEDADES=[
- ['v53','29/12/2026',['💬 Presupuesto más claro por WhatsApp: empieza por el nombre del cliente y «Le escribe MASMASTERS Servicio Técnico», con el aparato y el día que lo dejó, para que sepa quién le escribe.','👉 El cliente contesta con una palabra: SÍ (lo reparamos), NO (lo montamos y puede recogerlo) o LLAMADME.','⏱ Plazo para contestar (5 días desde el primer envío, se cambia en Ajustes), separado de la validez del precio (30 días): el mensaje y el PDF dicen «su aparato está abierto esperando su respuesta, contéstenos antes del…».','ℹ️ Nuevo cuadro «No incluido en el presupuesto» para avisos como «la báscula no pesa porque la carcasa está rota»: sale aparte en el mensaje y en el PDF.','📞 Si el cliente no contesta, a los 2 días hábiles el presupuesto sale en 📋 Pendiente → «Llamar hoy», con su teléfono y si ya acabó el plazo.','📌 El resguardo por WhatsApp pide al cliente que guarde el número como MASMASTERS: por ahí le llegará el presupuesto.']],
+ ['v53','29/12/2026',['💬 Presupuesto más claro por WhatsApp: empieza por el nombre del cliente y «Le escribe MASMASTERS Servicio Técnico», con el aparato y el día que lo dejó, para que sepa quién le escribe.','👉 El cliente contesta con una palabra: SÍ (lo reparamos), NO (lo montamos y puede recogerlo) o LLAMADME.','⏱ Plazo para contestar (5 días desde el primer envío, se cambia en Ajustes), separado de la validez del precio (30 días): el mensaje y el PDF dicen «su aparato está abierto esperando su respuesta, contéstenos antes del…».','ℹ️ Nuevo cuadro «No incluido en el presupuesto» para avisos como «la báscula no pesa porque la carcasa está rota»: sale aparte en el mensaje y en el PDF.','📞 Si el cliente no contesta, a los 2 días hábiles el presupuesto sale en 📋 Pendiente → «Llamar hoy», con su teléfono y si ya acabó el plazo.','📌 El resguardo por WhatsApp pide al cliente que guarde el número como MASMASTERS: por ahí le llegará el presupuesto.','📷 Fotos al cliente: en la ficha, botón «📤 Enviar fotos por WhatsApp». Marca ☑ las que quieras (o ninguna para enviar todas). En el ordenador se descargan y se abre su chat; en el móvil se abre el menú de compartir.','📄 En el presupuesto, casilla «Añadir las fotos al PDF»: el PDF lleva una página más con hasta 6 fotos.']],
  ['v52','28/12/2026',['🗂 Tablero en el ordenador: todas las columnas en una sola fila a lo ancho de la pantalla, sin huecos a los lados; cada columna tiene su propia barra de desplazamiento y las vacías ocupan menos.','🛡 Corregido: lo traído al taller y entregado desde el 28/12/2026 lleva 3 meses de garantía (antes salía con 6 ese día).','🔴 Los botones de borrar y anular (como «Borrar entrada») llevan un contorno rojo más marcado.']],
  ['v51','28/12/2026',['🔎 Ayuda con buscador «¿Cómo…?»: escribe lo que quieres hacer (por ejemplo «borrar una entrada» o «enviar el resguardo por WhatsApp») o pulsa una de las preguntas frecuentes, y te lleva al punto exacto de la ayuda.','🤔 Nueva respuesta del cliente «Se lo está pensando», con fecha para volver a llamar (por defecto 3 días hábiles). Ese día sale arriba en 📋 Pendiente («📞 Llamar hoy») y la tarjeta del Tablero lleva 🤔. Aviso cuando el presupuesto pasa de 30 días (caducado).','💬 WhatsApp: el recuadro explica cómo adjuntar el PDF (arrastrarlo desde ⬇ / Ctrl+J o 📎 → Documento) y se quita el botón de arrastrar, que WhatsApp no aceptaba. Si pulsas otra vez, el PDF no se descarga de nuevo: ya no salen copias (1), (2)…']],
  ['v50','28/12/2026',['🛡 Garantía según cómo llega el aparato: 3 meses lo traído al taller, 6 meses lo recogido con el formulario de la web (uso doméstico) y 3 meses en uso profesional. Ampliación opcional hasta 12 meses por 60,50 € para todos menos uso profesional (+9 meses en taller, +6 en web). Lo entregado antes del 28/12/2026 conserva lo que se le dio y lo ya facturado conserva lo que pone su factura. El resguardo, la factura y las condiciones salen con el plazo que toca.']],
@@ -1188,7 +1192,7 @@ function vHelp(){
     <li>Si hay señales, marca «Sí» y descríbelo en «Estado visible» (p. ej. «faltan 2 tornillos de la base, precinto roto»). Haz fotos. Si no se aprecia nada, queda «No consta».</li>
     <li>La revisión no puede subir por estar manipulado: sigue el máximo legal. El tiempo extra sí puede ir en el presupuesto como horas de mano de obra si el cliente acepta.</li>
     <li>Si la manipulación compromete la seguridad, puedes no repararlo, explicando el motivo por escrito.</li></ul>`)}
-  ${sec('fotos','Fotos',`<p>En la ficha, «Añadir fotos». En el móvil abre la cámara; en el PC deja elegir archivos. Se guardan reducidas para no ocupar mucho. Son tu prueba de cómo llegó el aparato.</p>`)}
+  ${sec('fotos','Fotos',`<p>En la ficha, «Añadir fotos». En el móvil abre la cámara; en el PC deja elegir archivos. Se guardan reducidas para no ocupar mucho. Son tu prueba de cómo llegó el aparato.</p></p><p><b>Enviar fotos al cliente:</b> marca ☑ las fotos que quieras (si no marcas ninguna, van todas) y pulsa «📤 Enviar fotos por WhatsApp». En el ordenador se descargan y se abre su chat: arrástralas desde ⬇ (o Ctrl+J). En el móvil se abre el menú de compartir: elige WhatsApp y el cliente.</p><p><b>Fotos en el presupuesto:</b> marca la casilla «📷 Añadir las fotos al PDF del presupuesto» y el PDF lleva una página más con hasta 6 fotos.`)}
   ${sec('presupuesto','Presupuesto: cómo hacerlo y enviarlo',`<h4>Hacerlo</h4><ol>
     <li>Escribe el <b>diagnóstico</b>.</li>
     <li>Añade líneas: <b>+ Mano de obra</b> (se rellena la tarifa; pon las horas, p. ej. 1,5), <b>+ Repuesto</b> (descripción y precio <b>sin IVA</b>), <b>+ Otro</b>.</li>
@@ -1622,7 +1626,7 @@ async function guardarEntrada(){
 function leerPresu(it){
   it.presu=it.presu||{lineas:[]};
   document.querySelectorAll('[data-l]').forEach(e=>{it.presu.lineas[+e.dataset.l][e.dataset.f]=e.value});
-  it.presu.diag=V('p_diag');if(document.getElementById('p_noinc'))it.presu.noinc=V('p_noinc').trim();it.presu.fEnt=V('p_fEnt');if(document.getElementById('p_resp'))it.presu.resp=V('p_resp');
+  it.presu.diag=V('p_diag');if(document.getElementById('p_noinc'))it.presu.noinc=V('p_noinc').trim();if(document.getElementById('p_fotos'))it.presu.fotosPdf=document.getElementById('p_fotos').checked;it.presu.fEnt=V('p_fEnt');if(document.getElementById('p_resp'))it.presu.resp=V('p_resp');
 }
 
 /* ---------- documentos imprimibles ---------- */
@@ -1793,7 +1797,7 @@ function presuDoc(it){
   <b>Validez del precio:</b> ${DB.cfg.validez} días, hasta el ${fd(val)}.<br>
   Si no acepta el presupuesto, el importe de la revisión (${eur(num(it.op.rev))}) corresponde a su elaboración y el aparato se devuelve en las mismas condiciones en que se entregó. Repuestos nuevos salvo autorización escrita. Garantía de la reparación: ${garMeses(it)} meses. Condiciones generales en el resguardo de depósito.</div>
   <div class="sig"><div>${(()=>{const pr=persona(p.resp!==undefined?p.resp:it.recibe);return `${pr&&sigOk(pr.firma)?`<img class="sgi" src="${esc(pr.firma.img)}" alt="Firma">`:''}Fecha y firma del responsable de ${esc(e.nombre)}${pr?' · '+esc(pr.nombre)+' · '+fd(p.fecha||today()):''}`})()}</div><div>${sigOk(it.firmaPresu)?`<img class="sgi" src="${esc(it.firmaPresu.img)}" alt="Firma">`:''}Acepto el presupuesto · Fecha y firma del cliente${sigOk(it.firmaPresu)?' · '+fdt(it.firmaPresu.t):''}</div></div>
-  </div>`]};
+  </div>`,...(()=>{if(!p.fotosPdf)return[];const F=(cur===it.id&&document.querySelector('.fsel')?fotosMarcadas(it):fotosDe(it)).slice(0,6);return F.length?[`<div class="page"><div class="sec"><h2>Fotos del aparato · presupuesto Nº ${esc(it.code)}</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:3mm">${F.map((f,n)=>`<figure style="margin:0"><img src="${esc(f)}" alt="Foto ${n+1}" style="width:100%;height:80mm;object-fit:cover;border:1px solid #ccc;border-radius:2mm"></figure>`).join('')}</div></div></div>`]:[]})()]};
 }
 /* módulo facturas → js/mod-facturas.js */
 function verDoc(d,nombre,titulo){
@@ -1999,14 +2003,16 @@ async function compartirPDF(d,nombre,texto,tel,saludo){
 }
 /* v51: abre el chat del cliente con el mensaje escrito; el PDF se descarga una sola vez y se arrastra desde las descargas */
 const WA_DESC={};
-function waConPdf(b,nombre,texto,tel){
-  const n=waNum(tel),clave=nombre+'|'+b.size,ya=WA_DESC[clave]&&Date.now()-WA_DESC[clave]<4*3600e3;
-  if(!ya){const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=nombre;document.body.appendChild(a);a.click();a.remove();
+function waConPdf(b,nombre,texto,tel){return waConArchivos([{b,nombre}],texto,tel)}
+function waConArchivos(L,texto,tel){
+  const n=waNum(tel),nombre=L.length>1?L.length+' archivos ('+L[0].nombre+'…)':L[0].nombre,foto=/\.jpe?g$/i.test(L[0].nombre);let ya=true;
+  for(const{b,nombre:nm}of L){const clave=nm+'|'+b.size;if(WA_DESC[clave]&&Date.now()-WA_DESC[clave]<4*3600e3)continue;ya=false;
+    const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=nm;document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(u),60000);WA_DESC[clave]=Date.now()}
   document.querySelector('.wapdf')?.remove();
   const movil=/Android|iPhone|iPad/i.test(navigator.userAgent);
   const box=document.createElement('div');box.className='wapdf';
-  box.innerHTML=`<b>📄 ${esc(nombre)}</b><span>${ya?'Ya estaba en Descargas (no se ha vuelto a descargar).':'Guardado en Descargas.'} ${movil?'En el chat pulsa 📎 → Documento y elige el PDF.':'Arrástralo al chat desde <b>⬇</b> (arriba a la derecha) o con <b>Ctrl+J</b>, o en el chat pulsa 📎 → Documento → Descargas.'} Luego pulsa enviar.</span>
+  box.innerHTML=`<b>${foto?'📷':'📄'} ${esc(nombre)}</b><span>${ya?'Ya estaba en Descargas (no se ha vuelto a descargar).':'Guardado en Descargas.'} ${movil?'En el chat pulsa 📎 → '+(foto?'Galería':'Documento')+' y elige '+(L.length>1?'los archivos':'el archivo')+'.':'Arrástra'+(L.length>1?'los':'lo')+' al chat desde <b>⬇</b> (arriba a la derecha) o con <b>Ctrl+J</b>, o en el chat pulsa 📎 → '+(foto?'Fotos y vídeos':'Documento')+' → Descargas.'} Luego pulsa enviar.</span>
     <div class="bar" style="margin:0"><button class="btn" data-wa="web">Abrir WhatsApp Web</button><button class="btn p" data-wa="x">Hecho</button></div>`;
   document.body.appendChild(box);
   box.addEventListener('click',e=>{const k=e.target.closest('[data-wa]')?.dataset.wa;if(!k)return;
@@ -2015,6 +2021,21 @@ function waConPdf(b,nombre,texto,tel){
   setTimeout(()=>box.remove(),10*60*1000);
   location.href='whatsapp://send?phone='+n+'&text='+encodeURIComponent(texto);
   return true;
+}
+/* v53: enviar fotos de la ficha al cliente */
+async function enviarFotos(it){
+  const F=fotosMarcadas(it);if(!F.length){toast('Esta entrada no tiene fotos');return false}
+  const files=[];for(let k=0;k<F.length;k++){try{const b=await (await fetch(F[k])).blob();files.push({b,nombre:`${it.code} foto ${k+1}.jpg`})}catch(e){console.log(e)}}
+  if(!files.length){toast('No se pudieron preparar las fotos');return false}
+  const np=nombrePila(it),ap=[it.ap.tipo,it.ap.modelo].filter(Boolean).join(' ');
+  const texto=`Hola${np?' '+np:''}, le escribe ${MARCA_SAT()}. Le enviamos ${files.length===1?'una foto':files.length+' fotos'} de su ${ap||'aparato'} (nº ${it.code}).`;
+  const movil=/Android|iPhone|iPad/i.test(navigator.userAgent),FL=files.map(f=>new File([f.b],f.nombre,{type:f.b.type||'image/jpeg'}));
+  let ok=false;
+  if(movil&&navigator.canShare&&navigator.canShare({files:FL})){try{await navigator.share({files:FL,text:texto});ok=true}catch(e){if(e.name==='AbortError')return false}}
+  else if(waNum(it.cli.tel).length>=11)ok=waConArchivos(files,texto,it.cli.tel);
+  else{for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f.b);a.download=f.nombre;document.body.appendChild(a);a.click();a.remove()}toast('Fotos guardadas en Descargas');ok=true}
+  if(ok){log(it,'Enviado: '+files.length+' foto(s) por WhatsApp');await save()}
+  return ok;
 }
 const waNum=t=>{let d=String(t||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===9)d='34'+d;return d};
 function abrirWa(tel,txt){const n=waNum(tel);if(!n){toast('El cliente no tiene teléfono');return false}window.open('https://wa.me/'+n+'?text='+encodeURIComponent(txt),'_blank');return true}
@@ -2208,6 +2229,7 @@ document.addEventListener('click',async e=>{
     case'etq':{const n=parseInt(V('netq'))||0;
       if(!n){it.ap.etiq='0';await save();toast('0 etiquetas: no se imprime ninguna');break}it.ap.etiq=String(n);log(it,n+(n>1?' etiquetas impresas':' etiqueta impresa'));await save();if(niimOn())niimVista(it,n);else imprimir(etqDoc(it,n));break}
     case'pdfResg':await enviarWa(it,'resg');break;
+    case'fotosWa':await enviarFotos(it);break;
     case'niimTest':niimVista({code:'TM-2026-0000',fRec:today(),cli:{nombre:'Prueba'},ap:{}},1);break;
     case'mailResg':await enviarWa(it,'resgMail');break;
     case'pGuardar':leerPresu(it);it.presu.fecha=V('p_fecha')||today();log(it,'Presupuesto guardado: '+eur(calc(it,false).total));await save();render();toast('Presupuesto guardado');break;
