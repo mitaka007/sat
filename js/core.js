@@ -24,7 +24,7 @@ const idbSet=(k,v)=>new Promise((ok,ko)=>{const t=idb.transaction('kv','readwrit
 
 const DEF={
   cfg:{empresa:{nombre:'ELDOMTECS, S.L.',cif:'B-40500209',dir:'C/ Almazora, 42 bajo',cp:'46010 València',tel:'96 336 95 49',tel2:'',email:'eldomtecs@gmail.com'},personal:[],
-    iva:21,alm:1,almGrande:5,transp:{ida:'',vuelta:''},validez:30,etq:{w:54,h:17},
+    iva:21,alm:1,almGrande:5,transp:{ida:'',vuelta:''},validez:30,plazoResp:5,etq:{w:54,h:17},
     ser:{TM:{nombre:'Thermomix, placas y cafeteras superautomáticas',tarifa:50,bonif:0,rev:20,min:60},G:{nombre:'General',tarifa:50,bonif:0,rev:0,min:30}},v:3},
   cont:{TM:{year:new Date().getFullYear(),n:0},G:{year:new Date().getFullYear(),n:0}},
   items:[]
@@ -384,6 +384,13 @@ function festivos(y){if(festCache[y])return festCache[y];
 const habil=s=>{const d=pd(s),w=d.getDay();return w>0&&w<6&&!festivos(d.getFullYear()).has(s)};
 function addHab(s,n){let d=s;while(n>0){d=addD(d,1);if(habil(d))n--}return d}
 const PRESU_VALIDEZ=30;
+/* v53: plazo para contestar al presupuesto y llamada de seguimiento */
+const MARCA_SAT=()=>DB.cfg.empresa.marca||'MASMASTERS Servicio Técnico';
+function envio1(it){const e=(it.presu?.envios||[])[0];return e?.f?String(e.f).slice(0,10):''}
+function envioUlt(it){const e=(it.presu?.envios||[]).at(-1);return e?.f?String(e.f).slice(0,10):''}
+function respHasta(it){let d=addD(envio1(it)||today(),num(DB.cfg.plazoResp)||5);while(!habil(d))d=addD(d,1);return d}
+function llamarSinResp(it){const u=envioUlt(it);return u?addHab(u,2):''}
+function nombrePila(it){const w=String(it.cli?.nombre||'').trim().split(/\s+/)[0]||'';return w?w.charAt(0).toUpperCase()+w.slice(1).toLowerCase():''}
 const piensa=it=>it.acept?.estado==='piensa'&&!it.fRep&&!it.fEntrega;
 function habilesEntre(a,b){let n=0,d=a;while(d<b){d=addD(d,1);if(habil(d))n++}return n}
 function plazoPresu(it){ // null: no aplica · {usados, nivel:'ok'|'pronto'|'vencido'}
@@ -567,7 +574,9 @@ function pendGrupos(){
   const V2=DB.items.filter(i=>!i.deleted&&!i.fEntrega&&msVer(i)),G=[],add=(k,t,L)=>{if(L.length)G.push({k,t,L})};
   const ps=new Map(V2.map(i=>[i.id,pasoSiguiente(i)]));
   const cad=i=>i.presu?.fecha&&diffD(i.presu.fecha,today())>PRESU_VALIDEZ?' · ⚠ presupuesto caducado ('+PRESU_VALIDEZ+' días)':'';
-  add('llam','📞 Llamar hoy',V2.filter(i=>piensa(i)&&i.acept.llamar&&i.acept.llamar<=today()).sort((a,b)=>a.acept.llamar.localeCompare(b.acept.llamar)).map(i=>[i,'Se lo está pensando'+(i.acept.llamar<today()?' · tocaba el '+fd(i.acept.llamar):'')+(i.cli.tel?' · '+i.cli.tel:'')+cad(i)]));
+  add('llam','📞 Llamar hoy',[...V2.filter(i=>piensa(i)&&i.acept.llamar&&i.acept.llamar<=today()).map(i=>[i.acept.llamar,i,'Se lo está pensando'+(i.acept.llamar<today()?' · tocaba el '+fd(i.acept.llamar):'')]),
+    ...V2.filter(i=>!piensa(i)&&ps.get(i.id)?.col==='esp'&&llamarSinResp(i)&&llamarSinResp(i)<=today()).map(i=>[llamarSinResp(i),i,'Sin respuesta al presupuesto · enviado el '+fd(envioUlt(i))+(respHasta(i)<today()?' · ⛔ el plazo acabó el '+fd(respHasta(i)):' · plazo hasta el '+fd(respHasta(i)))])]
+    .sort((a,b)=>a[0].localeCompare(b[0])).map(([,i,t])=>[i,t+(i.cli.tel?' · '+i.cli.tel:'')+cad(i)]));
   add('atr','🔴 Atrasadas',V2.map(i=>[i,typeof retraso==='function'?retraso(i):null]).filter(([,r])=>r&&!r.pz&&r.nivel&&r.nivel!=='ok').sort((a,b)=>b[1].dias-a[1].dias).map(([i,r])=>[i,(r.nivel==='vencido'?'⛔ ':'⏳ ')+r.dias+' días en el taller']));
   add('tra','🚚 Recogidas y entregas',V2.filter(i=>ps.get(i.id)?.col==='tra').sort((a,b)=>(a.op?.trFecha||'9').localeCompare(b.op?.trFecha||'9')).map(i=>[i,(ps.get(i.id).k==='recog'?'Recoger':'Entregar')+(i.op?.trFecha?' el '+fd(i.op.trFecha):'')+' · '+(i.cli.dom||'')]));
   {const w=rcAbiertas();if(w.length)G.push({k:'web',t:'🚚 Recogidas de la web',L:w.map(x=>[null,`${x.cli.nombre} · Thermomix ${x.modelo} · ${RC_EST[rcEstado(x)]}${x.fPrev&&!x.fRecog?' para el '+fd(x.fPrev):''}`])})}
@@ -989,6 +998,7 @@ function vFicha(it){
 
   <div class="card"><h3>${it.op?.presu?'Presupuesto':'Importe de la reparación (sin presupuesto previo)'} · tarifa ${esc(s.nombre)}: ${eur(s.tarifa)}/h + IVA<button class="hl" data-help="presupuesto" aria-label="Ayuda">?</button></h3>
     <label>Diagnóstico de la avería<textarea id="p_diag">${esc(p.diag)}</textarea></label>
+    <label>ℹ️ No incluido en el presupuesto (opcional) <span class="note">· p. ej. «La báscula no pesa bien porque la carcasa inferior está rota. Si quiere, se lo presupuestamos aparte.» Sale separado, para que no se confunda con lo que se cobra.</span><textarea id="p_noinc" rows="2">${esc(p.noinc||'')}</textarea></label>
     <table class="ln"><thead><tr><th>Tipo</th><th>Descripción</th><th>Cant. / horas</th><th>Precio sin IVA</th><th>Con IVA</th><th></th></tr></thead><tbody>${lineas}</tbody></table>
     <div class="bar" style="margin:10px 0"><button class="btn" data-add="mo">+ Mano de obra</button><button class="btn" data-add="rep">+ Repuesto</button><button class="btn" data-add="otro">+ Otro</button>
       <select id="plt" style="flex:0 1 220px"><option value="">${plantillas().length?'📋 Plantilla…':'📋 (sin plantillas)'}</option>${plantillas().map((x,i)=>`<option value="${i}">${esc(x.n)}</option>`).join('')}</select><button class="btn" data-act="pltAdd">Añadir</button><button class="btn" data-act="pltSave" title="Guarda estas líneas como plantilla">💾 Guardar como plantilla</button></div>
@@ -1047,8 +1057,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v52',APP_FECHA='28/12/2026';
+const APP_VER='v53',APP_FECHA='29/12/2026';
 const NOVEDADES=[
+ ['v53','29/12/2026',['💬 Presupuesto más claro por WhatsApp: empieza por el nombre del cliente y «Le escribe MASMASTERS Servicio Técnico», con el aparato y el día que lo dejó, para que sepa quién le escribe.','👉 El cliente contesta con una palabra: SÍ (lo reparamos), NO (lo montamos y puede recogerlo) o LLAMADME.','⏱ Plazo para contestar (5 días desde el primer envío, se cambia en Ajustes), separado de la validez del precio (30 días): el mensaje y el PDF dicen «su aparato está abierto esperando su respuesta, contéstenos antes del…».','ℹ️ Nuevo cuadro «No incluido en el presupuesto» para avisos como «la báscula no pesa porque la carcasa está rota»: sale aparte en el mensaje y en el PDF.','📞 Si el cliente no contesta, a los 2 días hábiles el presupuesto sale en 📋 Pendiente → «Llamar hoy», con su teléfono y si ya acabó el plazo.','📌 El resguardo por WhatsApp pide al cliente que guarde el número como MASMASTERS: por ahí le llegará el presupuesto.']],
  ['v52','28/12/2026',['🗂 Tablero en el ordenador: todas las columnas en una sola fila a lo ancho de la pantalla, sin huecos a los lados; cada columna tiene su propia barra de desplazamiento y las vacías ocupan menos.','🛡 Corregido: lo traído al taller y entregado desde el 28/12/2026 lleva 3 meses de garantía (antes salía con 6 ese día).','🔴 Los botones de borrar y anular (como «Borrar entrada») llevan un contorno rojo más marcado.']],
  ['v51','28/12/2026',['🔎 Ayuda con buscador «¿Cómo…?»: escribe lo que quieres hacer (por ejemplo «borrar una entrada» o «enviar el resguardo por WhatsApp») o pulsa una de las preguntas frecuentes, y te lleva al punto exacto de la ayuda.','🤔 Nueva respuesta del cliente «Se lo está pensando», con fecha para volver a llamar (por defecto 3 días hábiles). Ese día sale arriba en 📋 Pendiente («📞 Llamar hoy») y la tarjeta del Tablero lleva 🤔. Aviso cuando el presupuesto pasa de 30 días (caducado).','💬 WhatsApp: el recuadro explica cómo adjuntar el PDF (arrastrarlo desde ⬇ / Ctrl+J o 📎 → Documento) y se quita el botón de arrastrar, que WhatsApp no aceptaba. Si pulsas otra vez, el PDF no se descarga de nuevo: ya no salen copias (1), (2)…']],
  ['v50','28/12/2026',['🛡 Garantía según cómo llega el aparato: 3 meses lo traído al taller, 6 meses lo recogido con el formulario de la web (uso doméstico) y 3 meses en uso profesional. Ampliación opcional hasta 12 meses por 60,50 € para todos menos uso profesional (+9 meses en taller, +6 en web). Lo entregado antes del 28/12/2026 conserva lo que se le dio y lo ya facturado conserva lo que pone su factura. El resguardo, la factura y las condiciones salen con el plazo que toca.']],
@@ -1189,8 +1200,11 @@ function vHelp(){
     <li><b>Email:</b> abre tu programa de correo con el presupuesto escrito.</li>
     <li><b>Compartir PDF:</b> en el móvil abre el menú de compartir (WhatsApp, Gmail…) con el PDF adjunto; en el PC lo guarda en Descargas para que lo adjuntes.</li>
     <li><b>Imprimir:</b> en papel, con espacio para la firma de aceptación.</li></ul>
-    <div class="tip">El mensaje pide al cliente que responda «ACEPTO EL PRESUPUESTO nº». Esa respuesta escrita es su aceptación: guárdala en el chat o el correo.</div>
-    <div class="ojo">Validez: ${c.validez} días. Si aparece otra avería después, haz un presupuesto nuevo y vuelve a pedir conformidad.</div>`)}
+    <div class="tip">El mensaje empieza por el nombre del cliente y «Le escribe ${esc(DB.cfg.empresa.marca||'MASMASTERS Servicio Técnico')}», para que sepa quién es. Le pide que conteste con una palabra: <b>SÍ</b> (lo reparamos), <b>NO</b> (lo montamos y puede recogerlo) o <b>LLAMADME</b>. Ese «SÍ» escrito en el chat es su aceptación: anótala en «Respuesta del cliente».</div>
+    <div class="tip"><b>Plazo para contestar</b> (${c.plazoResp??5} días desde el primer envío) y <b>validez del precio</b> (${c.validez} días) son cosas distintas: el plazo es para que no tengas el aparato abierto un mes esperando. Los dos se cambian en Ajustes.</div>
+    <div class="tip"><b>ℹ️ No incluido:</b> lo que has visto pero no entra en el presupuesto (por ejemplo, una carcasa rota) va en su propio cuadro y sale aparte en el mensaje y en el PDF.</div>
+    <div class="tip"><b>Si no contesta:</b> a los 2 días hábiles del envío, el presupuesto sale en 📋 Pendiente → «📞 Llamar hoy», con el teléfono y si ya ha acabado el plazo.</div>
+    <div class="ojo">Si aparece otra avería después, haz un presupuesto nuevo y vuelve a pedir conformidad.</div>`)}
   ${sec('seguimiento','Seguimiento, aviso y almacenaje',`<ul>
     <li><b>Borrar una entrada:</b> en la ficha, tarjeta «Seguimiento», botón rojo «Borrar entrada» (abajo a la derecha). Pide confirmación, se borra en todos los aparatos y no se puede deshacer. Si ya tiene factura no se puede borrar (hay que conservarla): se anula con una factura rectificativa. Su número no se reutiliza.</li>
     <li><b>Si el cliente se lo piensa:</b> en «Respuesta del cliente» elige «Se lo está pensando» y la fecha de «📞 Volver a llamar el» (si la dejas vacía, 3 días hábiles). Ese día sale arriba en 📋 Pendiente, en «📞 Llamar hoy», y la tarjeta del Tablero lleva 🤔. Al llamar: Aceptado, Rechazado u otra vez «se lo piensa» con nueva fecha; cada llamada queda en el historial. El presupuesto vale ${PRESU_VALIDEZ} días: pasado ese plazo la app lo marca como caducado.</li>
@@ -1557,7 +1571,7 @@ function vCfg(){
     <label class="w2">Respuestas propias (una por línea: Pregunta | Respuesta). Puedes usar {nombre}, {codigo} y {aparato}.<textarea id="r_pro" style="min-height:90px" placeholder="¿Recogéis a domicilio? | De momento no hacemos recogida a domicilio, lo sentimos.">${esc(c.respuestas||'')}</textarea></label></div>
     <p class="note">La dirección y el enlace de Google Maps salen de los datos de la empresa.</p></div>
   <div class="card"><h3>General</h3><div class="grid">
-    ${F('g_iva','IVA (%)',c.iva,'inputmode="decimal"')}${F('g_alm','Almacenaje €/día',c.alm,'inputmode="decimal"')}${F('g_almG','Almacenaje aparato grande €/día',c.almGrande,'inputmode="decimal"')}${F('g_trIda','🚚 Transporte recogida (ida), € IVA incl.',c.transp?.ida??'','inputmode="decimal"')}${F('g_trVuelta','🚚 Transporte entrega (vuelta), € IVA incl.',c.transp?.vuelta??'','inputmode="decimal"')}${F('g_val','Validez del presupuesto (días)',c.validez,'inputmode="numeric"')}${C('g_condT','Resguardo: imprimir las condiciones también detrás del ejemplar del taller (si no, solo detrás del ejemplar del cliente, para ahorrar tinta)',c.condTaller===true)}${F('g_facIni','Facturación con la app desde',c.facInicio||'2027-01-01','type="date"')}${F('g_gxM','Ampliación de garantía: total de meses',c.garExt?.total||12,'inputmode="numeric"')}${F('g_gxP','Ampliación de garantía: precio (€ IVA incl.)',c.garExt?.precio??60.5,'inputmode="decimal"')}</div></div>
+    ${F('g_iva','IVA (%)',c.iva,'inputmode="decimal"')}${F('g_alm','Almacenaje €/día',c.alm,'inputmode="decimal"')}${F('g_almG','Almacenaje aparato grande €/día',c.almGrande,'inputmode="decimal"')}${F('g_trIda','🚚 Transporte recogida (ida), € IVA incl.',c.transp?.ida??'','inputmode="decimal"')}${F('g_trVuelta','🚚 Transporte entrega (vuelta), € IVA incl.',c.transp?.vuelta??'','inputmode="decimal"')}${F('g_val','Validez del precio del presupuesto (días)',c.validez,'inputmode="numeric"')}${F('g_plz','Plazo para que el cliente conteste al presupuesto (días)',c.plazoResp??5,'inputmode="numeric"')}${C('g_condT','Resguardo: imprimir las condiciones también detrás del ejemplar del taller (si no, solo detrás del ejemplar del cliente, para ahorrar tinta)',c.condTaller===true)}${F('g_facIni','Facturación con la app desde',c.facInicio||'2027-01-01','type="date"')}${F('g_gxM','Ampliación de garantía: total de meses',c.garExt?.total||12,'inputmode="numeric"')}${F('g_gxP','Ampliación de garantía: precio (€ IVA incl.)',c.garExt?.precio??60.5,'inputmode="decimal"')}</div></div>
   <div class="card"><h3>Etiquetas<button class="hl" data-help="etiquetas" aria-label="Ayuda">?</button></h3><div class="grid">
     ${F('t_w','Largo de la etiqueta (mm)',c.etq?.w??54,'inputmode="decimal"')}${F('t_h','Alto de la etiqueta (mm)',c.etq?.h??17,'inputmode="decimal"')}${C('t_bc','Código de barras en la primera etiqueta (número sin el año)',c.etqBC!==false)}${C('t_qr','Imprimir QR en las demás etiquetas (al escanearlo con el móvil se abre la ficha)',c.etqQR!==false)}
     ${S('t_imp','Impresora de etiquetas',c.impEtq||'niimbot',[['niimbot','NIIMBOT D110_M (Bluetooth)'],['sistema','Otra impresora (ventana de impresión)']])}${S('t_dens','Intensidad NIIMBOT (1 claro – 5 oscuro)',String(c.niimDens||3),[['1','1'],['2','2'],['3','3 (normal)'],['4','4'],['5','5']])}</div>
@@ -1608,7 +1622,7 @@ async function guardarEntrada(){
 function leerPresu(it){
   it.presu=it.presu||{lineas:[]};
   document.querySelectorAll('[data-l]').forEach(e=>{it.presu.lineas[+e.dataset.l][e.dataset.f]=e.value});
-  it.presu.diag=V('p_diag');it.presu.fEnt=V('p_fEnt');if(document.getElementById('p_resp'))it.presu.resp=V('p_resp');
+  it.presu.diag=V('p_diag');if(document.getElementById('p_noinc'))it.presu.noinc=V('p_noinc').trim();it.presu.fEnt=V('p_fEnt');if(document.getElementById('p_resp'))it.presu.resp=V('p_resp');
 }
 
 /* ---------- documentos imprimibles ---------- */
@@ -1766,7 +1780,7 @@ function presuDoc(it){
   <div class="box"><h2>Aparato</h2><b>${esc([it.ap.tipo,it.ap.marca].filter(Boolean).join(' '))}</b><br>Modelo: ${esc(it.ap.modelo)||'—'} · Nº serie: ${esc(it.ap.nserie)||'—'}<br>Recibido el ${fd(it.fRec)}</div></div>
   ${it.garantia&&garCubre(it)==='no'?`<div class="sec"><h2>Garantía de la reparación ${esc(it.garantia.code)}: no cubierta</h2>${esc(it.garantia.motivo||'—')}</div>`:''}
   <div class="sec"><h2>Motivo de la reparación</h2>${esc(it.ap.averia)}</div>
-  <div class="sec"><h2>Diagnóstico de la avería</h2>${esc(p.diag)||'—'}</div>
+  <div class="sec"><h2>Diagnóstico de la avería</h2>${esc(p.diag)||'—'}</div>${p.noinc?`<div class="sec"><h2>No incluido en este presupuesto</h2>${esc(p.noinc)}</div>`:''}
   <div class="sec"><h2>Importe · tarifa de mano de obra ${eur(s.tarifa)}/h + IVA</h2>
   <table><tr><th>Concepto</th><th>Descripción</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Importe</th></tr>${rows}</table>
   <table class="totp"><tr><td>Base</td><td class="n">${eur(k.base)}</td></tr>${k.bon?`<tr><td>Bonificación ${k.bonPct} % en mano de obra (${esc(bonTxt)})</td><td class="n">−${eur(k.bon)}</td></tr>`:''}
@@ -1775,7 +1789,8 @@ function presuDoc(it){
   ${k.cuenta?`<tr><td>${webIda(it)?'Revisión y recogida ya abonadas':'Revisión ya abonada'}</td><td class="n">−${eur(r2(k.cuenta+webIda(it)))}</td></tr><tr><td><b>Pendiente de pago</b></td><td class="n"><b>${eur(r2(k.pend+(garCubre(it)!=='si'?transpTot(it)-webIda(it):0)))}</b></td></tr>`:''}
   ${oferta?`<tr class="b"><td>Si acepta hasta el ${fd(bonLimite(it))}: bonificación ${Cn.bonPct} % en mano de obra (−${eur(Cn.bon)} + IVA)</td><td class="n">${eur(Cn.total)}</td></tr>${Cn.cuenta?`<tr><td>Pendiente de pago con bonificación</td><td class="n">${eur(Cn.pend)}</td></tr>`:''}`:''}</table></div>
   <div class="cond"><b>Fecha prevista de entrega del aparato reparado:</b> ${fd(p.fEnt)||'a confirmar'}.<br>
-  <b>Validez del presupuesto:</b> ${DB.cfg.validez} días, hasta el ${fd(val)}.<br>
+  <b>Por favor, comuníquenos su decisión antes del ${fd(respHasta(it))}</b>: su aparato está abierto esperando su respuesta. Responda SÍ (lo reparamos), NO (lo montamos y puede recogerlo) o LLAMADME.<br>
+  <b>Validez del precio:</b> ${DB.cfg.validez} días, hasta el ${fd(val)}.<br>
   Si no acepta el presupuesto, el importe de la revisión (${eur(num(it.op.rev))}) corresponde a su elaboración y el aparato se devuelve en las mismas condiciones en que se entregó. Repuestos nuevos salvo autorización escrita. Garantía de la reparación: ${garMeses(it)} meses. Condiciones generales en el resguardo de depósito.</div>
   <div class="sig"><div>${(()=>{const pr=persona(p.resp!==undefined?p.resp:it.recibe);return `${pr&&sigOk(pr.firma)?`<img class="sgi" src="${esc(pr.firma.img)}" alt="Firma">`:''}Fecha y firma del responsable de ${esc(e.nombre)}${pr?' · '+esc(pr.nombre)+' · '+fd(p.fecha||today()):''}`})()}</div><div>${sigOk(it.firmaPresu)?`<img class="sgi" src="${esc(it.firmaPresu.img)}" alt="Firma">`:''}Acepto el presupuesto · Fecha y firma del cliente${sigOk(it.firmaPresu)?' · '+fdt(it.firmaPresu.t):''}</div></div>
   </div>`]};
@@ -1817,8 +1832,8 @@ async function ejecutarEnvio(it,k,x={}){
   if(k==='presuMail'){ok=await enviarMailPDF(it,presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+' · '+emp,presuTexto(it));if(ok)(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'email'})}
   if(k==='facMail'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await enviarMailPDF(it,facDoc(f),'Factura '+f.num+'.pdf','Factura '+f.num+' · '+emp,facTexto(f,true))}
   const hola='Hola'+(it.cli?.nombre?' '+(w=>w.charAt(0).toUpperCase()+w.slice(1).toLowerCase())(String(it.cli.nombre).trim().split(/\s+/)[0]):'')+',';
-  if(k==='resg')ok=await compartirPDF(resgDocCliente(it),'Resguardo '+it.code+'.pdf','Le enviamos el resguardo de depósito '+it.code+' de su aparato. Guárdelo para recogerlo.\n'+DB.cfg.empresa.nombre,it.cli.tel,hola);
-  if(k==='presu'){ok=await compartirPDF(presuDoc(it),'Presupuesto '+it.code+'.pdf','Presupuesto '+it.code+'. Para aceptarlo, responda: ACEPTO EL PRESUPUESTO '+it.code,it.cli.tel,hola);if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'PDF'})}}
+  if(k==='resg')ok=await compartirPDF(resgDocCliente(it),'Resguardo '+it.code+'.pdf','Le escribe '+MARCA_SAT()+'. Le enviamos el resguardo de depósito '+it.code+' de su aparato. Guárdelo para recogerlo.\n📌 Guarde este número en sus contactos como «'+MARCA_SAT()+'»: por aquí le enviaremos el presupuesto y le avisaremos cuando esté listo.\n'+DB.cfg.empresa.nombre,it.cli.tel,hola);
+  if(k==='presu'){ok=await compartirPDF(presuDoc(it),'Presupuesto '+it.code+'.pdf','Le escribe '+MARCA_SAT()+'. Le enviamos el presupuesto de su '+[it.ap.tipo,it.ap.modelo].filter(Boolean).join(' ')+' (nº '+it.code+').\nSu aparato está abierto esperando su respuesta: por favor, contéstenos antes del '+fd(respHasta(it))+' con SÍ (lo reparamos), NO (lo montamos y puede recogerlo) o LLAMADME.',it.cli.tel,hola);if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'PDF'})}}
   if(k==='presuTxt'){ok=abrirWa(it.cli.tel,presuTexto(it));if(ok){(it.presu.envios=it.presu.envios||[]).push({f:today(),m:'WhatsApp'})}}
   if(k==='fac'){const f=(it.facturas||[]).find(z=>z.num===x.fac);if(!f){toast('Factura no encontrada');return false}ok=await compartirPDF(facDoc(f),'Factura '+f.num+'.pdf',facTexto(f,true),it.cli.tel,hola)}
   if(k==='resp'){ok=abrirWa(it.cli.tel,x.txt||'')}
@@ -1944,9 +1959,10 @@ function etqDoc(it,n){
 }
 function presuTexto(it){
   const p=it.presu||{lineas:[]},e=DB.cfg.empresa,val=addD(p.fecha||today(),DB.cfg.validez),b=bonAplica(it),k=calc(it,b===true),Cn=calc(it,true),pct=bonPctOf(it);
-  const L=(p.lineas||[]).map(l=>`• ${TIPO[l.t]}${l.desc&&l.desc.trim().toLowerCase()!==TIPO[l.t].toLowerCase()?': '+l.desc:''}${l.t==='mo'?' ('+String(l.cant).replace('.',',')+' h)':num(l.cant)!==1?' (x'+l.cant+')':''}: ${eur(lineTotIVA(l))}`).join('\n');
+  const L=(p.lineas||[]).map(l=>`· ${TIPO[l.t]}${l.desc&&l.desc.trim().toLowerCase()!==TIPO[l.t].toLowerCase()?': '+l.desc:''}${l.t==='mo'?' ('+String(l.cant).replace('.',',')+' h)':num(l.cant)!==1?' (x'+l.cant+')':''}: ${eur(lineTotIVA(l))}`).join('\n');
   const gtxt=it.garantia&&garCubre(it)==='no'?`Su aparato, en garantía de la reparación ${it.garantia.code}, NO está cubierto por la garantía.\nMotivo: ${it.garantia.motivo||'—'}\n\n`:'';
-  return `${e.nombre} · CIF ${e.cif}\n${gtxt}PRESUPUESTO Nº ${it.code} (${fd(p.fecha||today())})\n\nCliente: ${it.cli.nombre}\nAparato: ${[it.ap.tipo,it.ap.marca,it.ap.modelo].filter(Boolean).join(' ')}${it.ap.nserie?' · S/N '+it.ap.nserie:''}\nMotivo: ${it.ap.averia}\nDiagnóstico: ${p.diag||'—'}\n\n${L}\n${k.bon?`• Bonificación ${k.bonPct} % en mano de obra (${it.cli.habitual?'cliente habitual':'aceptado en plazo'}): −${eur(k.bon*(1+k.ivaPct/100))}\n`:''}\nTOTAL IVA incluido: ${eur(k.total)}${k.cuenta?`\nRevisión ya abonada: −${eur(k.cuenta)}\nPendiente: ${eur(k.pend)}`:''}${b===null&&pct?`\n\n★ Si acepta hasta el ${fd(bonLimite(it))}, bonificación del ${pct} % en mano de obra: TOTAL ${eur(Cn.total)}${Cn.cuenta?` (pendiente ${eur(Cn.pend)})`:''}`:''}\n\nEntrega prevista: ${fd(p.fEnt)||'a confirmar'}\nVálido ${DB.cfg.validez} días, hasta el ${fd(val)}.\nSi no lo acepta, la revisión (${eur(num(it.op.rev))}) corresponde a la elaboración del presupuesto.\n\nPara ACEPTAR, responda a este mensaje con: «ACEPTO EL PRESUPUESTO ${it.code}».\n\n${e.dir}, ${e.cp} · Tel. ${e.tel}`;
+  const ap=[it.ap.tipo,it.ap.marca,it.ap.modelo].filter(Boolean).join(' ').replace(/\b(\w+) \1\b/i,'$1'),np=nombrePila(it);
+  return `Hola${np?' '+np:''} 👋\nLe escribe *${MARCA_SAT()}* (${e.dir}, ${String(e.cp).replace(/^\d{5}\s*/,'')}), donde dejó su *${ap}*${it.fRec?' el '+fd(it.fRec):''}.\n\n${gtxt}Ya lo hemos revisado.\nAvería: ${it.ap.averia}\nDiagnóstico: ${p.diag||'—'}\n\n*PRESUPUESTO Nº ${it.code}*\n${L}\n${k.bon?`· Bonificación ${k.bonPct} % en mano de obra (${it.cli.habitual?'cliente habitual':'aceptado en plazo'}): −${eur(k.bon*(1+k.ivaPct/100))}\n`:''}*Total: ${eur(k.total)}* (IVA incluido)${k.cuenta?`\nRevisión ya pagada: −${eur(k.cuenta)}\n*Pendiente: ${eur(k.pend)}*`:''}${b===null&&pct?`\n\n★ Si acepta hasta el ${fd(bonLimite(it))}, bonificación del ${pct} % en mano de obra: total ${eur(Cn.total)}${Cn.cuenta?` (pendiente ${eur(Cn.pend)})`:''}`:''}${p.noinc?`\n\nℹ️ No incluido: ${p.noinc}`:''}\n\n👉 Su aparato está abierto esperando su respuesta. Por favor, contéstenos *antes del ${fd(respHasta(it))}* con una palabra:\n*SÍ* → lo reparamos${p.fEnt?' (entrega prevista el '+fd(p.fEnt)+')':''}\n*NO* → lo montamos y puede recogerlo (la revisión de ${eur(num(it.op.rev))} corresponde a este presupuesto)\n*LLAMADME* → le llamamos y se lo explicamos\n\nEl precio se mantiene ${DB.cfg.validez} días, hasta el ${fd(val)}.\n\n${MARCA_SAT()} · ${e.nombre}\nTel. ${e.tel}`;
 }
 function avisoTexto(it){
   const e=DB.cfg.empresa,rate=it.op.grande?DB.cfg.almGrande:DB.cfg.alm;
@@ -2296,7 +2312,7 @@ document.addEventListener('click',async e=>{
       const c=DB.cfg;if($('#g_festivos')){c.festivos=V('g_festivos');for(const k in festCache)delete festCache[k]}c.empresa={nombre:V('e_nombre'),cif:V('e_cif'),dir:V('e_dir'),cp:V('e_cp'),tel:V('e_tel'),tel2:V('e_tel2'),email:V('e_email')};
       for(const k of['TM','G']){const s=c.ser[k];s.nombre=V('s_'+k+'_nombre');s.tarifa=num(V('s_'+k+'_tarifa'));s.bonif=0;s.min=num(V('s_'+k+'_min'))||s.min||15;s.rev=num(V('s_'+k+'_rev'));DB.cont[k].n=Math.max(0,parseInt(V('s_'+k+'_n'))||0)}
       document.querySelectorAll('[data-pn]').forEach(e=>{const p=persona(e.dataset.pn);if(p)p.nombre=e.value.trim()});
-      c.etq={w:num(V('t_w'))||40,h:num(V('t_h'))||12};if($('#t_imp'))c.impEtq=V('t_imp');if($('#t_dens'))c.niimDens=+V('t_dens')||3;if($('#t_qr'))c.etqQR=V('t_qr');if($('#t_bc'))c.etqBC=V('t_bc');c.iva=num(V('g_iva'));c.alm=num(V('g_alm'));c.almGrande=num(V('g_almG'));if($('#g_trIda'))c.transp={ida:V('g_trIda').trim(),vuelta:V('g_trVuelta').trim()};c.validez=parseInt(V('g_val'))||30;if($('#g_condT'))c.condTaller=V('g_condT');if($('#r_hor')){c.horario=V('r_hor').trim();c.aparcar=V('r_apa').trim();c.respuestas=V('r_pro')}if($('#g_facIni'))c.facInicio=V('g_facIni')||'2027-01-01';if($('#g_gxM'))c.garExt={total:parseInt(V('g_gxM'))||12,precio:num(V('g_gxP'))||60.5};
+      c.etq={w:num(V('t_w'))||40,h:num(V('t_h'))||12};if($('#t_imp'))c.impEtq=V('t_imp');if($('#t_dens'))c.niimDens=+V('t_dens')||3;if($('#t_qr'))c.etqQR=V('t_qr');if($('#t_bc'))c.etqBC=V('t_bc');c.iva=num(V('g_iva'));c.alm=num(V('g_alm'));c.almGrande=num(V('g_almG'));if($('#g_trIda'))c.transp={ida:V('g_trIda').trim(),vuelta:V('g_trVuelta').trim()};c.validez=parseInt(V('g_val'))||30;if($('#g_plz'))c.plazoResp=parseInt(V('g_plz'))||5;if($('#g_condT'))c.condTaller=V('g_condT');if($('#r_hor')){c.horario=V('r_hor').trim();c.aparcar=V('r_apa').trim();c.respuestas=V('r_pro')}if($('#g_facIni'))c.facInicio=V('g_facIni')||'2027-01-01';if($('#g_gxM'))c.garExt={total:parseInt(V('g_gxM'))||12,precio:num(V('g_gxP'))||60.5};
       if(SB){st().cfgDirty=true;if(cloudOn()){const y=new Date().getFullYear();for(const k of['TM','G'])if(DB.cont[k].year===y)await SB.from('sat_counters').upsert({serie:k,year:y,n:DB.cont[k].n})}}
       await save();render();toast('Ajustes guardados');break}
     case'copiaYa':await hacerCopia(true);break;
