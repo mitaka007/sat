@@ -15,7 +15,7 @@ function facLineas(it,conAlm){
     for(const l of it.presu.lineas){const c=num(l.cant)||0;if(!c||!num(l.precio))continue;
       L.push({desc:(TIPO[l.t]||'')+(l.desc&&l.desc.trim().toLowerCase()!==(TIPO[l.t]||'').toLowerCase()?': '+l.desc.trim():''),cant:c,ud:l.t==='mo'?'h':'',precio:r2(num(l.precio)),imp:r2(c*num(l.precio))})}
   }else if(num(it.op.rev)>0&&ac!=='si'){
-    const g=num(it.op.rev),b=r2(g/iva);L.push({g,desc:'Revisión y elaboración de presupuesto'+(ac==='no'?' (presupuesto no aceptado)':''),cant:1,ud:'',precio:b,imp:b});
+    const g=num(it.op.rev),b=r2(g/iva);L.push({g,desc:it.presu?.sinAveria?'Revisión y diagnóstico: no se encuentra avería':'Revisión y elaboración de presupuesto'+(ac==='no'?' (presupuesto no aceptado)':''),cant:1,ud:'',precio:b,imp:b});
   }
   if(it.garExt&&(ac==='si'||sinPresu)&&L.length){const g=num(it.garExt.precio),b=r2(g/iva);L.push({g,desc:'Ampliación de garantía comercial: +'+it.garExt.meses+' meses (total '+(garMeses(it)+num(it.garExt.meses))+' meses desde la recogida)',cant:1,ud:'',precio:b,imp:b})}
   const a=almacenaje(it);
@@ -61,7 +61,7 @@ function facDoc(f,borrador){
   ${f.cuenta?`<tr><td>${esc(f.cuentaTxt)}</td><td class="n">−${eur(f.cuenta)}</td></tr><tr class="b"><td>Importe pagado al recoger</td><td class="n">${eur(f.pagar)}</td></tr>`:''}</table></div>
   ${f.pago?`<p>Forma de pago: <b>${esc(f.pago)}</b></p>`:''}
   ${typeof vfBloqueFactura==='function'?vfBloqueFactura(f):''}
-  <div class="pie">${neg?'':f.garExt?`<b>Garantía: ${f.garMeses||3} meses + ${f.garExt.meses} meses de ampliación comercial contratada, en total hasta el ${fd(addM(f.fOper||f.fecha,(f.garMeses||3)+num(f.garExt.meses)))}</b>, desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado. Garante: ${esc(e.nombre)}, ${esc(e.dir)}, ${esc(e.cp)}. Para usarla, presente esta factura en nuestro taller. La ampliación es una garantía comercial adicional y no afecta a sus derechos legales de garantía, que son independientes y gratuitos.<br>`:'Garantía de la reparación: '+(f.garMeses||3)+' meses desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado.<br>'}${esc(e.nombre)} · NIF ${esc(e.cif)}. Los datos del cliente se tratan según la información de protección de datos del resguardo de depósito.</div>
+  <div class="pie">${neg||(f.lineas||[]).every(l=>/^(Revisión|Almacenaje|Transporte|Recogida|Envío)/i.test(l.desc||''))?'':f.garExt?`<b>Garantía: ${f.garMeses||3} meses + ${f.garExt.meses} meses de ampliación comercial contratada, en total hasta el ${fd(addM(f.fOper||f.fecha,(f.garMeses||3)+num(f.garExt.meses)))}</b>, desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado. Garante: ${esc(e.nombre)}, ${esc(e.dir)}, ${esc(e.cp)}. Para usarla, presente esta factura en nuestro taller. La ampliación es una garantía comercial adicional y no afecta a sus derechos legales de garantía, que son independientes y gratuitos.<br>`:'Garantía de la reparación: '+(f.garMeses||3)+' meses desde la fecha de la operación (recogida del aparato), sobre las piezas sustituidas y el trabajo realizado.<br>'}${esc(e.nombre)} · NIF ${esc(e.cif)}. Los datos del cliente se tratan según la información de protección de datos del resguardo de depósito.</div>
   </div>`]};
 }
 function facTexto(f,pdf){
