@@ -263,6 +263,8 @@ function siguienteR(orig){
   return orig.code+'R'+(n?n+1:'');
 }
 function estado(it){
+  if(it.fEntrega&&it.salida?.fin&&it.salida.tipo==='renuncia')return'cedido';
+  if(it.fEntrega&&it.salida?.fin&&it.salida.tipo==='venta')return'compradoPz';
   if(it.fEntrega)return'entregado';
   if(it.fAviso)return'listo';
   if(it.fRep&&it.acept?.estado!=='no')return'reparado';
@@ -272,12 +274,12 @@ function estado(it){
   if(!it.op?.presu&&!it.garantia)return'pendrep';
   return'pendpre';
 }
-const ESTN={pendpre:'Pendiente de presupuesto',pendrep:'Pendiente de reparar',presupuestado:'Presupuestado',aceptado:'Aceptado',rechazado:'Rechazado',reparado:'Reparado',listo:'Avisado: listo',entregado:'Entregado'};
+const ESTN={pendpre:'Pendiente de presupuesto',pendrep:'Pendiente de reparar',presupuestado:'Presupuestado',aceptado:'Aceptado',rechazado:'Rechazado',reparado:'Reparado',listo:'Avisado: listo',entregado:'Entregado',cedido:'Cedido al taller',compradoPz:'Comprado para piezas'};
 /* retrasos: más de 5 días laborables en un estado que depende del taller */
 const RET_DIAS=5;
 function retraso(it){ // null | {pz:true,...} | {llamar:true,dias} | {estado,dias,nivel}
   const e=estado(it);
-  if(['entregado','listo','pendpre'].includes(e))return null;
+  if(['entregado','cedido','compradoPz','listo','pendpre'].includes(e))return null;
   if(it.piezas?.on&&['aceptado','pendrep'].includes(e))return{pz:true,desde:it.piezas.desde,nota:it.piezas.nota};
   if(e==='presupuestado'){const f=(it.presu.envios[it.presu.envios.length-1]||{}).f;if(!f)return null;const d=habilesEntre(f,today());return d>=RET_DIAS?{llamar:true,dias:d}:null}
   let desde={pendrep:it.fRec,aceptado:it.acept?.fecha||it.fRec,rechazado:it.acept?.fecha,reparado:it.fRep}[e];
@@ -375,6 +377,8 @@ function render(){setTimeout(pendPintarN,0);{const vr=document.getElementById("v
   else if(view==='cartel'){m.innerHTML='<div class="bar" style="margin-bottom:8px"><button class="btn" data-go="control">← Panel de control</button></div>'+vCartel();cartIniciar()}
   else if(view==='control')m.innerHTML=vControl();
   else if(view==='usados')m.innerHTML=vUsados();
+  else if(view==='almacen')m.innerHTML=vAlmacen();
+  else if(view==='tecnicos')m.innerHTML=vTecnicos();
   else if(view==='gastos')m.innerHTML=vGastos();
   else if(view==='recog')m.innerHTML=vRecogidas();
   else if(view==='hist')m.innerHTML=vHist();
@@ -626,6 +630,66 @@ document.addEventListener('click',e=>{if(e.target.closest('#pendBtn'))pendAbrir(
 setInterval(pendPintarN,60000);
 
 /* módulo recogidas → js/mod-recogidas.js */
+/* ================= v55: ALMACÉN (cedidos, donados, abandonados, almacenaje) y TÉCNICOS ================= */
+function elegirTec(sel){
+  const P=personal().filter(x=>x.nombre);if(!P.length)return Promise.resolve(undefined); // sin operarios: no se pregunta
+  const yo=sel||YO,ord=[...P].sort((a,b)=>(b.id===yo)-(a.id===yo));
+  return elegir('¿Quién ha hecho la reparación?',ord.map(x=>[x.id,'🔧 '+x.nombre,x.id===yo?'p':''])).then(id=>{if(!id)return null;const x=P.find(z=>z.id===id);return x?{id:x.id,nombre:x.nombre}:null});
+}
+const DESTN={piezas:'🔩 Para piezas',venta:'💶 Reparar y vender (Usados)',reciclaje:'♻️ Reciclaje / punto limpio',devuelto:'↩️ Devuelto al cliente'};
+const almCedido=i=>i.salida?.tipo==='renuncia'&&i.salida.fin;
+const almAband=i=>i.fAviso&&!i.fEntrega&&!i.salida&&(()=>{const f=(i.recAvisos||[]).find(x=>x.t==='recogFin');return f&&diffD(f.f,today())>FIN_PLAZO})();
+function vAlmacen(){
+  const V=DB.items.filter(msVer),ced=V.filter(i=>almCedido(i)&&!i.destino),ab=V.filter(i=>almAband(i)&&!i.destino),
+    alm=V.filter(i=>i.fAviso&&!i.fEntrega&&!i.salida&&!almAband(i)&&almacenaje(i).importe>0),don=USD().filter(u=>!u.deleted&&u.compra?.donacion&&['stock','piezas'].includes(u.estado)),
+    hechos=V.filter(i=>i.destino).sort((a,b)=>b.destino.f.localeCompare(a.destino.f)).slice(0,30);
+  const ap=i=>esc([i.ap.tipo,i.ap.marca,i.ap.modelo].filter(Boolean).join(' ').replace(/\b(\w+) \1\b/i,'$1'));
+  const btns=(i,dev)=>`<div class="bar" style="margin-top:6px">${Object.entries(DESTN).filter(([k])=>dev||k!=='devuelto').map(([k,v])=>`<button class="btn" data-alm="${k}" data-id="${esc(i.id)}">${v}</button>`).join('')}</div>`;
+  const fila=(i,extra,b)=>`<div class="it"><div class="c"><span data-open="${esc(i.id)}" style="cursor:pointer;text-decoration:underline"><b>${esc(i.code)}</b></span><br><span class="note">${fd(i.fRec)}</span></div><div><b>${ap(i)}</b> · ${esc(i.cli.nombre||'')}<br><span class="note">${extra}</span>${b||''}</div></div>`;
+  const C=(t,n,body,vacio,nota)=>`<div class="card"><h3 style="margin-top:0">${t} (${n})</h3>${nota?`<p class="note" style="margin-top:0">${nota}</p>`:''}${body||`<p class="note">${vacio}</p>`}</div>`;
+  return `<h2>📦 Almacén <span class="note" style="font-weight:400">aparatos que se quedan en el taller</span><button class="hl" data-help="almacen" aria-label="Ayuda">?</button></h2>
+  ${C('♻️ Cedidos por clientes · falta decidir qué hacer',ced.length,ced.map(i=>fila(i,'Cedido el '+fd(i.salida.fin)+(i.salidaAcep?' · aceptado por escrito ('+(i.salidaAcep.medio==='web'?'web':'firma')+')':''),btns(i,true))).join(''),'No hay aparatos cedidos pendientes.')}
+  ${C('⛔ Abandonados',ab.length,ab.map(i=>{const a=almacenaje(i),f=(i.recAvisos||[]).find(x=>x.t==='recogFin');return fila(i,'Avisado el '+fd(i.fAviso)+' · aviso final el '+fd(f.f)+' · almacenaje '+a.dias+' días = <b>'+eur(a.importe)+'</b>',btns(i,true))}).join(''),'Ninguno: un aparato pasa aquí cuando han pasado '+FIN_PLAZO+' días desde el aviso final sin recogerlo.','Antes de reciclar, desmontar o vender un aparato abandonado sin cesión firmada, consúltalo con tu asesor.')}
+  ${C('⏳ En almacenaje (avisados sin recoger)',alm.length,alm.map(i=>{const a=almacenaje(i),r=recSig(i);return fila(i,'Avisado el '+fd(i.fAviso)+' · '+a.dias+' días × '+eur(a.rate)+' = <b>'+eur(a.importe)+'</b>'+(r?' · 👉 toca '+r.txt:''))}).join(''),'Ningún aparato está cobrando almacenaje.')}
+  ${C('🎁 Donados (registrados en Usados)',don.length,don.map(u=>`<div class="it"><div class="c">${esc(u.compra.num||'')}<br><span class="note">${fd(u.compra.fecha)}</span></div><div><b>${esc(uAp(u))}</b><br><span class="note">Donado por ${esc(u.compra.vend.nombre)} · ${u.estado==='piezas'?'para piezas':'a la venta'}</span></div></div>`).join(''),'No hay aparatos donados en Usados.')}
+  ${hechos.length?C('✅ Ya decidido (últimos)',hechos.length,hechos.map(i=>fila(i,DESTN[i.destino.t]+' · '+fd(i.destino.f)+(i.destino.por?' · '+esc(i.destino.por):'')+(i.destino.usado?' · '+esc(i.destino.usado):''),`<div class="bar" style="margin-top:6px"><button class="btn" data-alm="deshacer" data-id="${esc(i.id)}">Deshacer</button></div>`)).join(''),''):''}`;
+}
+document.addEventListener('click',async ev=>{
+  const b=ev.target.closest('[data-alm]');if(!b||view!=='almacen')return;
+  const it=DB.items.find(i=>i.id===b.dataset.id);if(!it)return;const k=b.dataset.alm;
+  if(k==='deshacer'){if(await confirmar('¿Quitar el destino de '+it.code+'?')){delete it.destino;log(it,'Almacén: destino quitado');await save();render()}return}
+  if(k==='devuelto'){if(!(await confirmar('¿El cliente se ha llevado el aparato? Se marcará como entregado hoy.')))return;
+    if(it.salida){delete it.salida.fin;}it.fEntrega=today();it.destino={t:k,f:today(),por:quien()||''};log(it,'Almacén: devuelto al cliente');await save();render();return}
+  if(k==='venta'){
+    if(!diosOn()){toast('Para pasarlo a Usados entra en Modo Dios');return}
+    SALCOMPRA=it.id;DONA=true;go('usadoNuevo');const c=it.cli,a=it.salidaAcep;
+    const P={uv_nombre:a?.nombre||c.nombre,uv_dni:a?.doc||c.dni,uv_dom:c.dom,uv_cp:c.cp,uv_tel:c.tel,a_tipo:it.ap.tipo,a_marca:it.ap.marca,a_modelo:it.ap.modelo,a_nserie:it.ap.nserie,u_desc:'Cedido por el cliente (entrada '+it.code+')'};
+    for(const x in P){const e=$('#'+x);if(e)e.value=P[x]||''}return}
+  if(!(await confirmar('¿'+it.code+': '+DESTN[k].replace(/^\S+\s/,'')+'?')))return;
+  if(!it.fEntrega)it.fEntrega=today();it.destino={t:k,f:today(),por:quien()||''};log(it,'Almacén: '+DESTN[k]);await save();render();
+});
+/* informe mensual de técnicos */
+let TEC_MES='';
+function tecMesDef(){const d=new Date();if(d.getDate()<=7)d.setMonth(d.getMonth()-1);return d.toISOString().slice(0,7)}
+function tecDatos(mes){
+  const P=personal().filter(x=>x.nombre),M={},k=t=>t?.id||'_';
+  const add=(t,c)=>{const id=k(t);(M[id]=M[id]||{nombre:t?.nombre||'Sin apuntar',rep:0,gar:0})[c]++};
+  for(const i of DB.items)if(i.fRep&&i.fRep.slice(0,7)===mes)add(i.tec,'rep');
+  for(const i of DB.items)if(i.garantia?.code&&i.fRec?.slice(0,7)===mes){const o=DB.items.find(x=>x.code===i.garantia.code);if(o)add(o.tec,'gar')}
+  for(const p of P)if(!M[p.id])M[p.id]={nombre:p.nombre,rep:0,gar:0};
+  return Object.values(M).sort((a,b)=>b.rep-a.rep);
+}
+function vTecnicos(){
+  const mes=TEC_MES||tecMesDef(),D=tecDatos(mes),mx=Math.max(1,...D.map(x=>x.rep)),mg=Math.max(1,...D.map(x=>x.gar)),nom=new Date(mes+'-01T12:00').toLocaleDateString('es-ES',{month:'long',year:'numeric'});
+  const bar=(v,m,c)=>`<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;background:#eef0f2;border-radius:6px;height:22px;overflow:hidden"><div style="width:${v/m*100}%;height:100%;background:${c}"></div></div><b style="min-width:2.5em;text-align:right">${v}</b></div>`;
+  return `<div class="bar" style="margin-bottom:8px"><button class="btn" data-go="control">← Panel de control</button></div>
+  <h2>📊 Técnicos · ${esc(nom)}<button class="hl" data-help="tecnicos" aria-label="Ayuda">?</button></h2>
+  <div class="bar" style="margin-bottom:10px"><label>Mes<input type="month" id="tec_mes" value="${mes}"></label></div>
+  <div class="card"><h3 style="margin-top:0">🔧 Reparaciones hechas</h3>${D.map(x=>`<div style="margin:8px 0"><div>${esc(x.nombre)}</div>${bar(x.rep,mx,'#1f6f4a')}</div>`).join('')}</div>
+  <div class="card"><h3 style="margin-top:0">↩️ Garantías que vuelven</h3><p class="note" style="margin-top:0">Entradas en garantía de este mes, contadas para el técnico que hizo la reparación original.</p>${D.map(x=>`<div style="margin:8px 0"><div>${esc(x.nombre)}${x.rep?' <span class="note">('+Math.round(x.gar/x.rep*100)+' % de sus reparaciones del mes)</span>':''}</div>${bar(x.gar,mg,'#b4231a')}</div>`).join('')}</div>
+  ${D.some(x=>x.nombre==='Sin apuntar'&&x.rep)?'<p class="note">«Sin apuntar»: reparaciones marcadas sin elegir técnico. Ábrelas y pulsa «Apuntar técnico».</p>':''}`;
+}
+document.addEventListener('change',e=>{if(e.target.id==='tec_mes'&&view==='tecnicos'){TEC_MES=e.target.value;render()}});
 /* ================= MODO DIOS ================= */
 let DIOS_UNTIL=0;
 const diosOn=()=>Date.now()<DIOS_UNTIL;
@@ -860,7 +924,7 @@ const plantillas=()=>DB.cfg.plantillas||[];
 function vList(){
   const qq=q.trim().toLowerCase();
   let L=DB.items.filter(msVer).sort((a,b)=>(b.fRec+b.code).localeCompare(a.fRec+a.code));
-  if(fEst==='abiertos')L=L.filter(i=>estado(i)!=='entregado');
+  if(fEst==='abiertos')L=L.filter(i=>!['entregado','cedido','compradoPz'].includes(estado(i)));
   else if(fEst!=='todos')L=L.filter(i=>estado(i)===fEst);
   if(qq)L=L.filter(i=>[i.code,i.cli.nombre,i.cli.tel,i.cli.tel2,i.cli.email,i.ap.tipo,i.ap.marca,i.ap.modelo,i.ap.nserie].join(' ').toLowerCase().includes(qq));
   const opts=[['abiertos','Pendientes (no entregados)'],['todos','Todos'],...Object.entries(ESTN)].map(([k,v])=>`<option value="${k}"${k===fEst?' selected':''}>${v}</option>`).join('');
@@ -1043,7 +1107,7 @@ function vFicha(it){
       ${(it.facturas||[]).length?`<label>Nº de factura<input id="factura" value="${esc(it.factura||'')}" readonly></label>`:F('factura','Nº de factura (si se hizo fuera de la app)',it.factura||'')}
     </div>
     ${it.op?.recPend?`<div class="warn" style="margin-top:8px">🚚 Recogida pendiente${it.op.trFecha?' para el '+fd(it.op.trFecha):''}: ${esc([it.cli.dom,it.cli.cp].filter(Boolean).join(', ')||'sin dirección')}${it.cli.tel?' · '+esc(it.cli.tel):''} <button class="btn p" data-act="recogido">✔ Recogido</button></div>`:''}
-    <div class="bar" style="margin-top:8px">${!it.fRep&&it.acept?.estado!=='no'?'<button class="btn" data-act="repHoy">✔ Reparado hoy</button>':''}</div>
+    <div class="bar" style="margin-top:8px">${!it.fRep&&it.acept?.estado!=='no'?'<button class="btn" data-act="repHoy">✔ Reparado hoy</button>':''}${it.fRep?`<span>🔧 Reparado por <b>${esc(it.tec?.nombre||'— sin apuntar')}</b></span><button class="btn" data-act="tecCambiar">${it.tec?'Cambiar técnico':'Apuntar técnico'}</button>`:''}</div>
     <div class="grid" style="margin-top:6px;align-items:end">${C('pz_on','📦 Esperando piezas (justifica el retraso)',it.piezas?.on)}${F('pz_nota','Pieza / proveedor',it.piezas?.nota||'')}</div>
     ${it.piezas?.on?`<p class="note">Esperando piezas desde el ${fd(it.piezas.desde)}. Al desmarcar la casilla, el plazo de ${RET_DIAS} días vuelve a empezar.</p>`:it.piezas?.hasta?`<p class="note">Piezas recibidas el ${fd(it.piezas.hasta)}.</p>`:''}
     <label style="margin-top:10px">Notas internas<textarea id="notas">${esc(it.notas)}</textarea></label>
@@ -1079,8 +1143,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v54',APP_FECHA='29/12/2026';
+const APP_VER='v55',APP_FECHA='30/12/2026';
 const NOVEDADES=[
+ ['v55','30/12/2026',['📦 Nuevo apartado ALMACÉN (en el menú): aparatos cedidos por clientes, abandonados (15 días después del aviso final), en almacenaje y donados. Para cada uno eliges el destino: 🔩 para piezas, 💶 reparar y vender (pasa a Usados con documento de cesión, reutilizando la aceptación del cliente), ♻️ reciclaje o ↩️ devuelto al cliente.','🏷 Las entradas cedidas ya no salen como «Entregado»: salen como «Cedido al taller» (y las vendidas para piezas, «Comprado para piezas»). Hay filtro para buscarlas.','🔧 Al pulsar «Reparado hoy» se elige quién ha hecho la reparación (por defecto, quien usa la app). Se ve en la ficha y se puede cambiar.','📊 Panel de control → Técnicos: informe del mes con gráfico comparativo de reparaciones hechas y garantías que vuelven por técnico. Los primeros 7 días del mes muestra el mes anterior.','💬 El mensaje y la página web de «no lo quiero de vuelta» ya no hablan de portes: dicen que el aparato se queda con nosotros.']],
  ['v54','29/12/2026',['🎁 Aparatos donados: en Usados, botón «Registrar aparato donado». Documento de CESIÓN GRATUITA firmado por quien lo dona (es suyo, lícito, libre de cargas y lo cede gratis). Queda a la venta (REBU con coste 0 €) o, si marcas «Solo para piezas», en Para piezas.','📦 Aparatos sin recoger: en la ficha, cuadro «Sin recoger» con los días desde el aviso, el almacenaje acumulado y los avisos enviados. Botones «📩 Recordatorio de recogida» (desde 15 días) y «⚠️ Aviso final» (desde 60 días, con 15 días para recoger y la opción de contestar «LO CEDO»).','📋 Pendiente → «Avisados sin recoger» dice qué aviso toca a cada uno.']],
  ['v53','29/12/2026',['💬 Presupuesto más claro por WhatsApp: empieza por el nombre del cliente y «Le escribe MASMASTERS Servicio Técnico», con el aparato y el día que lo dejó, para que sepa quién le escribe.','👉 El cliente contesta con una palabra: SÍ (lo reparamos), NO (lo montamos y puede recogerlo) o LLAMADME.','⏱ Plazo para contestar (5 días desde el primer envío, se cambia en Ajustes), separado de la validez del precio (30 días): el mensaje y el PDF dicen «su aparato está abierto esperando su respuesta, contéstenos antes del…».','ℹ️ Nuevo cuadro «No incluido en el presupuesto» para avisos como «la báscula no pesa porque la carcasa está rota»: sale aparte en el mensaje y en el PDF.','📞 Si el cliente no contesta, a los 2 días hábiles el presupuesto sale en 📋 Pendiente → «Llamar hoy», con su teléfono y si ya acabó el plazo.','📌 El resguardo por WhatsApp pide al cliente que guarde el número como MASMASTERS: por ahí le llegará el presupuesto.','📅 Resguardo: la fecha prevista del presupuesto se pone a 5 días hábiles (sin fines de semana ni festivos), el máximo legal; antes eran 5 días naturales y podía caer en domingo. Si el cliente renuncia al presupuesto, el resguardo imprime «Entrega prevista del aparato reparado».','📷 Fotos al cliente: en la ficha, botón «📤 Enviar fotos por WhatsApp». Marca ☑ las que quieras (o ninguna para enviar todas). En el ordenador se descargan y se abre su chat; en el móvil se abre el menú de compartir.','📄 En el presupuesto, casilla «Añadir las fotos al PDF»: el PDF lleva una página más con hasta 6 fotos.']],
  ['v52','28/12/2026',['🗂 Tablero en el ordenador: todas las columnas en una sola fila a lo ancho de la pantalla, sin huecos a los lados; cada columna tiene su propia barra de desplazamiento y las vacías ocupan menos.','🛡 Corregido: lo traído al taller y entregado desde el 28/12/2026 lleva 3 meses de garantía (antes salía con 6 ese día).','🔴 Los botones de borrar y anular (como «Borrar entrada») llevan un contorno rojo más marcado.']],
@@ -1228,6 +1293,13 @@ function vHelp(){
     <div class="tip"><b>ℹ️ No incluido:</b> lo que has visto pero no entra en el presupuesto (por ejemplo, una carcasa rota) va en su propio cuadro y sale aparte en el mensaje y en el PDF.</div>
     <div class="tip"><b>Si no contesta:</b> a los 2 días hábiles del envío, el presupuesto sale en 📋 Pendiente → «📞 Llamar hoy», con el teléfono y si ya ha acabado el plazo.</div>
     <div class="ojo">Si aparece otra avería después, haz un presupuesto nuevo y vuelve a pedir conformidad.</div>`)}
+  ${sec('almacen','📦 Almacén',`<p>Aquí están los aparatos que se quedan en el taller:</p><ul>
+    <li><b>♻️ Cedidos por clientes:</b> el cliente dijo «no lo quiero de vuelta» y lo aceptó por escrito (web o firma). Elige el destino.</li>
+    <li><b>⛔ Abandonados:</b> han pasado ${FIN_PLAZO} días desde el «Aviso final» sin recogerlo. Antes de reciclarlo, desmontarlo o venderlo sin cesión firmada, consúltalo con tu asesor.</li>
+    <li><b>⏳ En almacenaje:</b> avisados hace más de un mes; muestra los días y el importe.</li>
+    <li><b>🎁 Donados:</b> los registrados en Usados con «Registrar aparato donado».</li></ul>
+    <p><b>Destinos:</b> 🔩 para piezas · 💶 reparar y vender (abre Usados en Modo Dios con los datos ya puestos; si el cliente aceptó por escrito, no hace falta otra firma) · ♻️ reciclaje / punto limpio · ↩️ devuelto al cliente (se marca entregado). Todo queda en «Ya decidido» y se puede deshacer.</p>`)}
+  ${sec('tecnicos','🔧 Técnicos e informe mensual',`<p>Al pulsar «✔ Reparado hoy» la app pregunta quién lo ha reparado (la lista son los operarios de Ajustes; sale primero quien usa la app). En la ficha pone «Reparado por…» y se puede cambiar.</p><p>En 🎛 Control → <b>📊 Técnicos</b> está el informe del mes: barras con las reparaciones de cada técnico y las garantías que vuelven (entradas en garantía del mes, contadas para quien hizo la reparación original). Los primeros 7 días del mes enseña el mes anterior, para el cierre.</p>`)}
   ${sec('seguimiento','Seguimiento, aviso y almacenaje',`<ul>
     <li><b>Borrar una entrada:</b> en la ficha, tarjeta «Seguimiento», botón rojo «Borrar entrada» (abajo a la derecha). Pide confirmación, se borra en todos los aparatos y no se puede deshacer. Si ya tiene factura no se puede borrar (hay que conservarla): se anula con una factura rectificativa. Su número no se reutiliza.</li>
     <li><b>Si el cliente se lo piensa:</b> en «Respuesta del cliente» elige «Se lo está pensando» y la fecha de «📞 Volver a llamar el» (si la dejas vacía, 3 días hábiles). Ese día sale arriba en 📋 Pendiente, en «📞 Llamar hoy», y la tarjeta del Tablero lleva 🤔. Al llamar: Aceptado, Rechazado u otra vez «se lo piensa» con nueva fecha; cada llamada queda en el historial. El presupuesto vale ${PRESU_VALIDEZ} días: pasado ese plazo la app lo marca como caducado.</li>
@@ -2294,7 +2366,8 @@ document.addEventListener('click',async e=>{
       }
       break}
     case'recogido':{it.op.recPend=false;it.op.fRecogido=today();log(it,'Recogido en domicilio: '+fd(today()));await save();render();toast('Aparato recogido: ya está en el taller');break}
-    case'repHoy':{it.fRep=today();if(it.piezas?.on){it.piezas.on=false;it.piezas.hasta=today()}log(it,'Reparado: '+fd(it.fRep));await save();render();toast('Marcado como reparado');break}
+    case'repHoy':{const t=await elegirTec();if(t===null)break;const x=DB.items.find(i=>i.id===cur)||it;x.fRep=today();if(t)x.tec=t;if(x.piezas?.on){x.piezas.on=false;x.piezas.hasta=today()}log(x,'Reparado: '+fd(x.fRep)+(t?' · por '+t.nombre:''));await save();render();toast('Marcado como reparado');break}
+    case'tecCambiar':{const t=await elegirTec(it.tec?.id);if(!t)break;const x=DB.items.find(i=>i.id===cur)||it;x.tec=t;log(x,'Técnico de la reparación: '+t.nombre);await save();render();break}
     case'avisoWa':if(!it.cli.tel){toast('El cliente no tiene teléfono');break}await enviarWa(it,'aviso');break;
     case'recogWa':case'recogFinWa':if(!it.cli.tel){toast('El cliente no tiene teléfono');break}await enviarWa(it,a==='recogWa'?'recog':'recogFin');break;
     case'avisoMail':{

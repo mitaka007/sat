@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Masmasters · Recogidas con aviso a ELDOMTECS SAT
  * Description: Formulario de recogida con pago por adelantado (WooCommerce). Al confirmarse el pago, los datos pasan solos a la app ELDOMTECS SAT. Uso: [masmasters_recogida]
- * Version: 1.1.0
+ * Version: 1.2.0
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -423,7 +423,7 @@ final class MM_Recogidas {
 		$titulo = $venta ? 'Vender el aparato para piezas' : 'No quiero el aparato de vuelta';
 		$texto  = $venta
 			? "Declaro que el aparato es mío, que no procede de ninguna actividad ilícita y que está libre de cargas. Lo vendo a ELDOMTECS, S.L. (Masmasters) por $precio, que se me pagarán por transferencia, y le transmito la propiedad."
-			: 'Declaro que el aparato es mío. No quiero que me lo devolváis y lo cedo gratis a ELDOMTECS, S.L. (Masmasters), que puede reciclarlo o aprovechar sus piezas. Sé que después no podré reclamarlo.';
+			: 'Declaro que el aparato es mío. No quiero que me lo devolváis y lo cedo gratis a ELDOMTECS, S.L. (Masmasters), que puede repararlo y venderlo, aprovechar sus piezas o reciclarlo. Sé que después no podré reclamarlo.';
 		$v = array();
 		foreach ( array( 'nombre', 'doc', 'iban' ) as $k ) {
 			$v[ $k ] = isset( $_POST[ 'mm_' . $k ] ) && is_string( $_POST[ 'mm_' . $k ] ) ? sanitize_text_field( wp_unslash( $_POST[ 'mm_' . $k ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
@@ -441,7 +441,7 @@ final class MM_Recogidas {
 			} else {
 				$r = self::llamar( array( 'evento' => 'salida', 'item' => $d['i'], 'tipo' => $d['t'], 'importe' => $d['c'] / 100, 'nombre' => $v['nombre'], 'doc' => $v['doc'], 'iban' => $venta ? $v['iban'] : '' ) );
 				if ( true === $r ) {
-					self::pantalla( 'Hecho, gracias', "<p>$que</p><p>" . ( $venta ? 'Te haremos la transferencia y te mandaremos el documento de compra.' : 'Nos encargamos nosotros del aparato. No tienes que pagar ningún envío.' ) . '</p>' );
+					self::pantalla( 'Hecho, gracias', "<p>$que</p><p>" . ( $venta ? 'Te haremos la transferencia y te mandaremos el documento de compra.' : 'El aparato se queda con nosotros. Gracias por confiar en Masmasters.' ) . '</p>' );
 				}
 				if ( str_contains( $r, '[422]' ) ) {
 					self::pantalla( 'Enlace no válido', '<p>La propuesta ha cambiado desde que te mandamos este enlace. Escríbenos por <a href="https://wa.me/34963369549">WhatsApp al 963 369 549</a>.</p>', 410 );

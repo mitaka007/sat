@@ -183,6 +183,8 @@ function vControl(){
   return `<div class="pc"><h2>🎛 Panel de control · Local</h2><div class="sub">C/ Almazora, 42 · ${nube?'Nube conectada':'⚠ Nube sin conectar'}</div><div class="pcg">
   <div class="pm"><div class="lab">Cartel exterior</div>${st(nube?cartLed:'off',cartSt)}
     <div class="pbs"><button class="pb g" data-go="cartel">ABRIR</button></div></div>
+  <div class="pm"><div class="lab">📊 Técnicos</div><div class="st"><span class="led v"></span>Informe del mes</div>
+    <div class="pbs"><button class="pb g" data-go="tecnicos">ABRIR</button></div></div>
   <div class="pm"><div class="lab">Persiana</div>${st('off','Posición: —')}
     <div class="pbs"><button class="pb" data-ctl="persiana:subir">▲<br>SUBIR</button><button class="pb r" data-ctl="persiana:parar">■<br>PARAR</button><button class="pb" data-ctl="persiana:bajar">▼<br>BAJAR</button></div>${ni('persiana')}</div>
   <div class="pm"><div class="lab">Ventilación</div>${st('off','Estado: —')}

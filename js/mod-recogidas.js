@@ -192,7 +192,7 @@ function salPaso(it){
 function salCerrar(it,txt){it.fEntrega=today();it.salida.fin=today();log(it,txt)}
 const salTexto=it=>it.salida.tipo==='venta'
   ?`${it.cli.nombre} declara que el aparato ${apTxt(it.ap)} (entrada ${it.code}) es suyo, de procedencia lícita y libre de cargas, y lo vende a ${DB.cfg.empresa.nombre} para piezas por ${eur(num(it.salida.precio))}.`
-  :`${it.cli.nombre} declara que el aparato ${apTxt(it.ap)} (entrada ${it.code}) es suyo, no quiere que se le devuelva y lo cede gratis a ${DB.cfg.empresa.nombre}, que puede reciclarlo o aprovechar sus piezas.`;
+  :`${it.cli.nombre} declara que el aparato ${apTxt(it.ap)} (entrada ${it.code}) es suyo, no quiere que se le devuelva y lo cede gratis a ${DB.cfg.empresa.nombre}, que puede repararlo y venderlo, aprovechar sus piezas o reciclarlo.`;
 function salCard(it){
   const s=it.salida;
   if(!s){
@@ -217,7 +217,7 @@ document.addEventListener('click',async ev=>{
       it=get();it.salida={tipo:a,...(a==='venta'?{precio}:{}),fecha:today(),vuelta:!!it.op?.trVuelta};it.op.trVuelta=false;
       log(it,SALN[a]+(a==='venta'?' por '+eur(precio):''));await save();render();break}
     case'enlace':{const s=it.salida,v=s.tipo==='venta';
-      const ok=await waConEnlace(it,s.tipo,v?num(s.precio):0,u=>`Hola${n?', '+n:''}. Sobre tu ${apTxt(it.ap)} (entrada ${it.code}): ${v?`te lo compramos para piezas por ${eur(num(s.precio))}`:'nos dices que no lo quieres de vuelta'}. Confírmanoslo por escrito aquí:\n${u}\n\nAsí no hay envío de vuelta ni tienes que pagarlo.`);
+      const ok=await waConEnlace(it,s.tipo,v?num(s.precio):0,u=>`Hola${n?', '+n:''}. Sobre tu ${apTxt(it.ap)} (entrada ${it.code}): ${v?`te lo compramos para piezas por ${eur(num(s.precio))}`:'nos dices que no lo quieres de vuelta y se queda con nosotros'}. Confírmanoslo por escrito aquí:\n${u}`);
       if(ok){it=get();it.salida.fPedido=today();log(it,'Pedida la aceptación por escrito');await save();render()}break}
     case'firma':{const img=await abrirPad(SALN[it.salida.tipo]+' · '+it.code,salTexto(it));if(!img)break;
       it=get();if(!it.salida||it.salidaAcep)break;it.salidaAcep={t:new Date().toISOString(),medio:'firma',nombre:it.cli.nombre,doc:it.cli.dni||'',img};log(it,'El cliente firma: '+SALN[it.salida.tipo].toLowerCase());await save();render();break}
