@@ -4,7 +4,20 @@ SAT_MODS.facturas={n:'Facturas',v:'1.0'};
 const FAC_LIM=400;
 const facInicio=()=>DB.cfg.facInicio||'2027-01-01';
 const esCIF=n=>{const s=String(n||'').toUpperCase().replace(/[^A-Z0-9]/g,'');return/^(ES)?[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(s)||!!euVat(s)};
-const facActiva=it=>(it.facturas||[]).filter(f=>f.serie!=='FR'&&!f.anulada).slice(-1)[0]||null;
+const facActiva=it=>(it.facturas||[]).filter(f=>f.serie!=='FR'&&!f.anulada&&!f.anticipo).slice(-1)[0]||null;
+const facAnt=it=>(it.facturas||[]).find(f=>f.anticipo&&!f.anulada)||null;
+/* v57: la revisión cobrada al dejar el aparato se factura en ese momento (anticipo). Sus datos salen en el resguardo: no se imprime otra hoja. */
+const antToca=it=>!it.web&&!it.garantia&&num(it.op?.rev)>0&&it.op?.revPago&&it.op.revPago!=='no'&&!facAnt(it)&&today()>=facInicio();
+async function facAnticipo(it,silencio){
+  if(facAnt(it))return facAnt(it);
+  const g=num(it.op.rev),p=1+DB.cfg.iva/100,b=r2(g/p),L=[{g,desc:'Anticipo a cuenta: revisión y diagnóstico del aparato (entrada '+it.code+')',cant:1,ud:'',precio:b,imp:b}],k=facCalc(L,0),t=facTipo(it,k.total),e=DB.cfg.empresa;
+  const f={serie:t.tipo==='completa'?'F':'FS',tipo:t.tipo,num:'',fecha:today(),fOper:it.fRec||today(),pago:({efectivo:'Efectivo',tarjeta:'Tarjeta',transferencia:'Transferencia'})[it.op.revPago]||it.op.revPago,anticipo:true,
+    emisor:{nombre:e.nombre,cif:e.cif,dir:e.dir,cp:e.cp},cliente:{nombre:it.cli.nombre,nif:it.cli.dni,dtipo:it.cli.dtipo||'nif',dom:it.cli.dom,cp:it.cli.cp},garMeses:0,garExt:null,entrada:it.code,aparato:apTxt(it.ap),lineas:L,...k,cuentaTxt:''};
+  try{f.num=await facNumero(f.serie)}catch(err){if(!silencio)toast(err.message);return null}
+  if(typeof vfAlEmitir==='function')await vfAlEmitir(f);
+  f.emitida=new Date().toISOString();const pr=persona(YO);f.por=pr?pr.nombre:'';
+  (it.facturas=it.facturas||[]).push(f);log(it,'Factura de anticipo '+f.num+' (revisión cobrada al dejar el aparato): '+eur(f.total));return f;
+}
 const facDatosFalta=c=>[['nombre','nombre o razón social'],['dni','DNI / NIF / CIF'],['dom','domicilio'],['cp','código postal y población']].filter(([k])=>!String(c[k]||'').trim()).map(x=>x[1]);
 function facLineas(it,conAlm){
   const iva=1+DB.cfg.iva/100,L=[];
@@ -21,6 +34,9 @@ function facLineas(it,conAlm){
   const a=almacenaje(it);
   if(conAlm&&a.importe>0){const g=a.importe,b=r2(g/iva);L.push({g,desc:'Almacenaje: '+a.dias+' días × '+eur(a.rate)+' (IVA incl.)',cant:1,ud:'',precio:b,imp:b})}
   for(const x of transpL(it)){const g=x.imp,b=r2(g/iva);L.push({g,desc:x.t,cant:1,ud:'',precio:b,imp:b})}
+  const an=facAnt(it);
+  if(an){const i=L.findIndex(l=>/^Revisión/.test(l.desc));if(i>=0)L.splice(i,1);
+    if(L.length){const g=-num(an.total),b=r2(g/iva);L.push({g,desc:'Anticipo ya facturado en '+an.num+' ('+fd(an.fecha)+')',cant:1,ud:'',precio:b,imp:b})}}
   return L;
 }
 /* g = precio cerrado con IVA (revisión, transporte…): el total respeta esos precios al céntimo y el redondeo se ajusta en la última de esas líneas */
@@ -39,7 +55,7 @@ function facTipo(it,total){ // {tipo:'completa'|'simplificada', obliga:true si t
   return{tipo:falta.length?'simplificada':'completa',obliga:false,falta,motivo:falta.length?'faltan datos del cliente para la completa':'datos del cliente completos'};
 }
 function facBorrador(it,opt={}){
-  const L=facLineas(it,opt.alm!==false),cu=it.op.revPago&&L.length?r2(num(it.op.rev)+webIda(it)):0,k=facCalc(L,cu),t=facTipo(it,k.total),e=DB.cfg.empresa;
+  const L=facLineas(it,opt.alm!==false),cu=it.op.revPago&&L.length&&!facAnt(it)?r2(num(it.op.rev)+webIda(it)):0,k=facCalc(L,cu),t=facTipo(it,k.total),e=DB.cfg.empresa;
   return{serie:t.tipo==='completa'?'F':'FS',tipo:t.tipo,num:'',fecha:today(),fOper:opt.fOper||it.fEntrega||today(),pago:opt.pago||'',
     emisor:{nombre:e.nombre,cif:e.cif,dir:e.dir,cp:e.cp},cliente:{nombre:it.cli.nombre,nif:it.cli.dni,dtipo:it.cli.dtipo||'nif',dom:it.cli.dom,cp:it.cli.cp},
     garMeses:garMeses(it),garExt:it.garExt?{...it.garExt}:null,entrada:it.code,aparato:apTxt(it.ap)+(it.ap.nserie?' · S/N '+it.ap.nserie:''),
@@ -75,12 +91,13 @@ async function facNumero(serie){
 }
 function facCard(it){
   const fs=it.facturas||[],act=facActiva(it),bor=facBorrador(it,{}),t=bor._t,ini=facInicio(),antes=today()<ini;
-  const lista=fs.map((f,i)=>`<li style="margin:6px 0"><b>${esc(f.num)}</b> · ${FAC_TIT[f.tipo].toLowerCase()} · ${fd(f.fecha)} · <b>${eur(f.total)}</b>${f.anulada?' · <span class="alm">rectificada por '+esc(f.anulada)+'</span>':''}
+  const lista=fs.map((f,i)=>`<li style="margin:6px 0"><b>${esc(f.num)}</b> · ${FAC_TIT[f.tipo].toLowerCase()}${f.anticipo?' (anticipo de la revisión, sale en el resguardo)':''} · ${fd(f.fecha)} · <b>${eur(f.total)}</b>${f.anulada?' · <span class="alm">rectificada por '+esc(f.anulada)+'</span>':''}
     <div class="bar" style="margin-top:4px"><button class="btn" data-fac="${i}" data-fa="print">👁 Ver / imprimir</button><button class="btn wa" data-fac="${i}" data-fa="share">PDF / WhatsApp</button><button class="btn" data-fac="${i}" data-fa="mail">Email</button>${f.serie!=='FR'&&!f.anulada?`<button class="btn d" data-fac="${i}" data-fa="rect">Rectificar…</button>`:''}</div></li>`).join('');
   let nueva='';const gx=GX(it);
   const gxBtn=garCubre(it)==='si'||it.garantia||(usoProf(it)||GX(it).meses<=0)&&!it.garExt?'':it.garExt?`<div class="bar" style="margin:0 0 8px;align-items:center"><span>✅ <b>Garantía ampliada +${it.garExt.meses} meses</b> (${eur(it.garExt.precio)})${it.fEntrega?' · cubre hasta el '+fd(garHasta(it)):''}</span>${act?'':'<button class="btn" data-act="garExtQuitar">Quitar</button>'}</div>`:act?'':`<div class="bar" style="margin:0 0 8px"><button class="btn" data-act="garExt">➕ Ampliar garantía a ${gx.total} meses (+${gx.meses}, ${eur(gx.precio)})</button></div>`;
+  const antB=antToca(it)?`<div class="warn">La revisión (${eur(num(it.op.rev))}) se cobró al dejar el aparato pero aún no tiene factura de anticipo. <button class="btn" data-act="facAnt">🧾 Facturar el anticipo</button></div>`:'';
   if(!act){
-    if(!bor.lineas.length)nueva=`<p class="note">${garCubre(it)==='si'?'Reparación en garantía cubierta: no se factura.':'Nada que facturar todavía: el presupuesto no está aceptado o no tiene líneas, y no hay revisión cobrada.'}</p>`;
+    if(!bor.lineas.length)nueva=antB+(facAnt(it)?`<p class="note">Solo se ha cobrado la revisión y ya está facturada (${esc(facAnt(it).num)}): no hace falta otra factura.</p>`:'')+`<p class="note">${garCubre(it)==='si'?'Reparación en garantía cubierta: no se factura.':'Nada que facturar todavía: el presupuesto no está aceptado o no tiene líneas, y no hay revisión cobrada.'}</p>`;
     else{
       const bloq=t.obliga&&t.falta.length;
       nueva=`<div class="grid">${F('fa_fOper','Fecha de la operación (recogida)',it.fEntrega||today(),'type="date"')}${S('fa_pago','Forma de pago',envPrevio(it)?ENV_PAGO:'Efectivo',[...(envPrevio(it)?[[ENV_PAGO,ENV_PAGO]]:[]),['Efectivo','Efectivo'],['Tarjeta','Tarjeta'],['Transferencia','Transferencia']])}</div>

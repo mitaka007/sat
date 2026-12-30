@@ -1173,8 +1173,9 @@ function totHTML(it){
   return h+(it.op.renuncia&&tot>num(it.op.renuncia)?`<p class="warn">El total supera el máximo autorizado (${eur(num(it.op.renuncia))}). Hay que pedir conformidad al cliente.</p>`:'');
 }
 /* módulo control → js/mod-control.js */
-const APP_VER='v56',APP_FECHA='30/12/2026';
+const APP_VER='v57',APP_FECHA='30/12/2026';
 const NOVEDADES=[
+ ['v57','30/12/2026',['🧾 Desde el 01/01/2027, la revisión cobrada al dejar el aparato se factura en ese momento (factura de anticipo), como pide la norma. No se imprime otra hoja: el número de factura, la base, el IVA y el total salen en el propio resguardo.','Al entregar: si solo se cobra la revisión (sin avería o presupuesto rechazado), ya no hace falta otra factura. Si se repara, la factura final descuenta «Anticipo ya facturado en FS-…».','Si al crear la entrada no se pudo numerar (sin conexión), en la ficha sale «🧾 Facturar el anticipo».']],
  ['v56','30/12/2026',['🔍 Presupuesto → casilla «No se encuentra avería»: la factura pone «Revisión y diagnóstico: no se encuentra avería» y descuenta lo pagado a cuenta (a pagar 0 €).','🧾 Las facturas que solo llevan revisión, almacenaje o transporte ya no imprimen la «Garantía de la reparación», porque no hay reparación.']],
  ['v55','30/12/2026',['📦 Nuevo apartado ALMACÉN (en el menú): aparatos cedidos por clientes, abandonados (15 días después del aviso final), en almacenaje y donados. Para cada uno eliges el destino: 🔩 para piezas, 💶 reparar y vender (pasa a Usados con documento de cesión, reutilizando la aceptación del cliente), ♻️ reciclaje o ↩️ devuelto al cliente.','🏷 Las entradas cedidas ya no salen como «Entregado»: salen como «Cedido al taller» (y las vendidas para piezas, «Comprado para piezas»). Hay filtro para buscarlas.','🔧 Al pulsar «Reparado hoy» se elige quién ha hecho la reparación (por defecto, quien usa la app). Se ve en la ficha y se puede cambiar.','📊 Panel de control → Técnicos: informe del mes con gráfico comparativo de reparaciones hechas y garantías que vuelven por técnico. Los primeros 7 días del mes muestra el mes anterior.','💬 El mensaje y la página web de «no lo quiero de vuelta» ya no hablan de portes: dicen que el aparato se queda con nosotros.','👤 Al abrir la app en el ordenador pregunta qué operario la usa. Su nombre sale arriba (👤) y en el historial; pulsando ahí se cambia. Cada operario puede tener contraseña opcional: Ajustes → Personal → «🔓 Poner contraseña». Se puede desactivar la pregunta en Ajustes.']],
  ['v54','29/12/2026',['🎁 Aparatos donados: en Usados, botón «Registrar aparato donado». Documento de CESIÓN GRATUITA firmado por quien lo dona (es suyo, lícito, libre de cargas y lo cede gratis). Queda a la venta (REBU con coste 0 €) o, si marcas «Solo para piezas», en Para piezas.','📦 Aparatos sin recoger: en la ficha, cuadro «Sin recoger» con los días desde el aviso, el almacenaje acumulado y los avisos enviados. Botones «📩 Recordatorio de recogida» (desde 15 días) y «⚠️ Aviso final» (desde 60 días, con 15 días para recoger y la opción de contestar «LO CEDO»).','📋 Pendiente → «Avisados sin recoger» dice qué aviso toca a cada uno.']],
@@ -1746,6 +1747,7 @@ async function guardarEntrada(){
   garDraft=null;
   if(!edit&&!it.garantia){ULTOPC={avisos:it.op.avisos,revPago:it.op.revPago,digital:!!it.op.digital,usadas:!!it.op.usadas};idbSet('ultOpc',ULTOPC).catch(()=>{})}
   if(!edit){log(it,(it.garantia?'Entrada en garantía de '+it.garantia.code+' creada':'Entrada creada')+(persona(it.recibe)?' · recibe '+persona(it.recibe).nombre:''));DB.items.push(it)}else log(it,'Datos de cliente o aparato modificados');
+  if(antToca(it)&&!(await facAnticipo(it,true)))toast('No se pudo numerar la factura del anticipo: hazla desde la ficha («Facturar el anticipo»)');
   await save();toast(edit?'Cambios guardados':'Entrada '+it.code+' creada');go('ficha',it.id);
 }
 function leerPresu(it){
@@ -1878,7 +1880,9 @@ function resgHalf(it,copia,empresa){
       if(o.digital)L.push('Documentos en PDF por WhatsApp/email');
       const av=[['tel','llamada'],['wa','WhatsApp'],['email','email']].filter(([k])=>o.avisos?.includes(k)).map(x=>x[1]);
       if(av.length)L.push('Avisos por '+av.join(', '));
-      if(num(o.rev))L.push('Revisión '+eur(num(o.rev))+(o.revPago?' pagada: '+({efectivo:'efectivo',tarjeta:'tarjeta',transferencia:'transferencia'}[o.revPago]||esc(o.revPago)):' (pendiente de pago)'));
+      const an=facAnt(it);
+      if(an)L.push(`<b>${an.tipo==='completa'?'Factura':'Factura simplificada'} nº ${esc(an.num)}</b> (${fd(an.fecha)}): revisión pagada a cuenta · base ${eur(an.base)} + IVA ${an.ivaPct} % ${eur(an.iva)} = <b>${eur(an.total)}</b> · ${esc(an.pago)}`);
+      else if(num(o.rev))L.push('Revisión '+eur(num(o.rev))+(o.revPago?' pagada: '+({efectivo:'efectivo',tarjeta:'tarjeta',transferencia:'transferencia'}[o.revPago]||esc(o.revPago)):' (pendiente de pago)'));
       if(o.grande)L.push('Gran aparato');
       if(typeof transpL==='function'){const T=transpL(it);if(T.length)L.push(T.map(x=>(x.k==='ida'?'Recogida':'Entrega')+' a domicilio '+eur(x.imp)).join(' · ')+' (IVA incl.)')}
       if(a.manip==='si')L.push('<b>Abierto o manipulado antes</b>');
@@ -2438,6 +2442,7 @@ document.addEventListener('click',async e=>{
       if(r==='wa')await enviarWa(it,'fac',{fac:f.num});
       if(r==='mail')await enviarWa(it,'facMail',{fac:f.num});
       break}
+    case'facAnt':{const f=await facAnticipo(it);if(f){await save();render();toast('Factura de anticipo '+f.num+' emitida. Reimprime el resguardo para que el cliente tenga sus datos.')}break}
     case'facVer':verDoc(facDoc(facBorrador(it,facLeerOpt()),true),'Borrador factura '+it.code+'.pdf','Borrador de factura · sin validez');break;
     case'facEmitir':await facEmitir(it);break;
     case'libroCSV':case'libroPDF':{
