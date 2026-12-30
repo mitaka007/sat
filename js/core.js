@@ -87,9 +87,10 @@ function merge3(base,local,remote){
   }
   return out;
 }
+let OPER='';
 let DEVN='',YO='',WAT=false,WAPREF='preguntar',FIRPREF='preguntar',ULTOPC=null;
 const quien=()=>DEVN||(/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?'Móvil':'PC');
-function log(it,a){(it.hist=it.hist||[]).push({id:uid(),t:new Date().toISOString(),u:quien()+(cloudOn()&&CLOUD?.email?' · '+CLOUD.email.split('@')[0]:''),a})}
+function log(it,a){(it.hist=it.hist||[]).push({id:uid(),t:new Date().toISOString(),u:quien()+(OPER&&persona(OPER)?' · 👤 '+persona(OPER).nombre:'')+(cloudOn()&&CLOUD?.email?' · '+CLOUD.email.split('@')[0]:''),a})}
 const cloudOn=()=>!!(SB&&cloudOk);
 const pendientes=()=>!SB?0:DB.items.filter(i=>st().h[i.id]!==ihash(i)).length+st().del.length+(st().cfgDirty?1:0);
 function mkClient(url,key){return SBlib().createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'eldomtecs-sat-auth'}})}
@@ -690,6 +691,34 @@ function vTecnicos(){
   ${D.some(x=>x.nombre==='Sin apuntar'&&x.rep)?'<p class="note">«Sin apuntar»: reparaciones marcadas sin elegir técnico. Ábrelas y pulsa «Apuntar técnico».</p>':''}`;
 }
 document.addEventListener('change',e=>{if(e.target.id==='tec_mes'&&view==='tecnicos'){TEC_MES=e.target.value;render()}});
+/* v55: operario al abrir la app en el ordenador (con contraseña opcional por persona) */
+const esMovil=()=>/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+function operPintar(){const b=$('#operBtn');if(!b)return;const p=persona(OPER);b.hidden=!p;if(p)$('#operN').textContent=p.nombre}
+function pedirClave(msg){return new Promise(ok=>{const d=$('#dlg');d.onclose=null;d.innerHTML=`<p style="margin-top:0;white-space:pre-line">${esc(msg)}</p><input type="password" id="dlg_pw" autocomplete="current-password" style="width:100%;font-size:16px;padding:10px"><div class="bar" style="justify-content:flex-end;margin-top:10px"><button class="btn" value="">Cancelar</button><button class="btn p" value="ok">Aceptar</button></div>`;
+  const fin=v=>{d.close();ok(v)};d.querySelectorAll('button').forEach(b=>b.onclick=()=>fin(b.value?$('#dlg_pw').value:null));$('#dlg_pw').onkeydown=e=>{if(e.key==='Enter')fin($('#dlg_pw').value)};d.showModal();setTimeout(()=>$('#dlg_pw').focus(),50)})}
+async function claveOk(p,pw){if(!p.pin)return true;if(!pw)return false;try{return await diosDerivar(pw,p.pin.s,p.pin.it)===p.pin.h}catch(e){return false}}
+async function operarioElegir(obligado){
+  const P=personal().filter(x=>x.nombre);if(!P.length)return;
+  for(;;){
+    const id=await elegir('¿Quién está usando la app?',P.map(x=>[x.id,'👤 '+x.nombre+(x.pin?' 🔒':''),x.id===OPER?'p':'']));
+    if(!id){if(obligado&&!OPER)continue;return}
+    const p=P.find(x=>x.id===id);
+    if(p.pin){let ok=false;for(let n=0;n<3&&!ok;n++){const pw=await pedirClave((n?'Contraseña incorrecta. ':'')+'Contraseña de '+p.nombre+':');if(pw===null)break;ok=await claveOk(p,pw)}if(!ok){toast('Contraseña no válida');continue}}
+    OPER=p.id;if(!esMovil())YO=p.id;operPintar();toast('Hola, '+p.nombre);render();return;
+  }
+}
+function operarioInicio(){if(esMovil()||DB.cfg.pedirOperario===false||!personal().some(x=>x.nombre))return;operarioElegir(true)}
+document.addEventListener('click',e=>{if(e.target.closest('#operBtn'))operarioElegir(false)});
+async function operClave(id){const p=persona(id);if(!p)return;
+  if(p.pin){const r=await elegir('Contraseña de '+p.nombre,[['cambiar','Cambiar la contraseña','p'],['quitar','Quitar la contraseña']]);if(!r)return;
+    const v=await pedirClave('Contraseña actual de '+p.nombre+':');if(v===null)return;if(!(await claveOk(p,v))){toast('Contraseña incorrecta');return}
+    if(r==='quitar'){delete p.pin;if(SB)st().cfgDirty=true;await save();render();toast('Contraseña quitada');return}}
+  const a=await pedirClave('Nueva contraseña para '+p.nombre+' (mínimo 4 caracteres):');if(a===null)return;if(a.length<4){toast('Mínimo 4 caracteres');return}
+  const b=await pedirClave('Repite la contraseña:');if(b!==a){toast('No coinciden');return}
+  p.pin=await diosNuevo(a);if(SB)st().cfgDirty=true;await save();render();toast('Contraseña guardada: se pedirá al elegir a '+p.nombre);
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-pclave]');if(b)operClave(b.dataset.pclave)});
+document.addEventListener('change',async e=>{if(e.target.id==='pedirOper'){DB.cfg.pedirOperario=e.target.checked;if(SB)st().cfgDirty=true;await save();toast(e.target.checked?'Se preguntará el operario al abrir':'Ya no se preguntará el operario')}});
 /* ================= MODO DIOS ================= */
 let DIOS_UNTIL=0;
 const diosOn=()=>Date.now()<DIOS_UNTIL;
@@ -1145,7 +1174,7 @@ function totHTML(it){
 /* módulo control → js/mod-control.js */
 const APP_VER='v55',APP_FECHA='30/12/2026';
 const NOVEDADES=[
- ['v55','30/12/2026',['📦 Nuevo apartado ALMACÉN (en el menú): aparatos cedidos por clientes, abandonados (15 días después del aviso final), en almacenaje y donados. Para cada uno eliges el destino: 🔩 para piezas, 💶 reparar y vender (pasa a Usados con documento de cesión, reutilizando la aceptación del cliente), ♻️ reciclaje o ↩️ devuelto al cliente.','🏷 Las entradas cedidas ya no salen como «Entregado»: salen como «Cedido al taller» (y las vendidas para piezas, «Comprado para piezas»). Hay filtro para buscarlas.','🔧 Al pulsar «Reparado hoy» se elige quién ha hecho la reparación (por defecto, quien usa la app). Se ve en la ficha y se puede cambiar.','📊 Panel de control → Técnicos: informe del mes con gráfico comparativo de reparaciones hechas y garantías que vuelven por técnico. Los primeros 7 días del mes muestra el mes anterior.','💬 El mensaje y la página web de «no lo quiero de vuelta» ya no hablan de portes: dicen que el aparato se queda con nosotros.']],
+ ['v55','30/12/2026',['📦 Nuevo apartado ALMACÉN (en el menú): aparatos cedidos por clientes, abandonados (15 días después del aviso final), en almacenaje y donados. Para cada uno eliges el destino: 🔩 para piezas, 💶 reparar y vender (pasa a Usados con documento de cesión, reutilizando la aceptación del cliente), ♻️ reciclaje o ↩️ devuelto al cliente.','🏷 Las entradas cedidas ya no salen como «Entregado»: salen como «Cedido al taller» (y las vendidas para piezas, «Comprado para piezas»). Hay filtro para buscarlas.','🔧 Al pulsar «Reparado hoy» se elige quién ha hecho la reparación (por defecto, quien usa la app). Se ve en la ficha y se puede cambiar.','📊 Panel de control → Técnicos: informe del mes con gráfico comparativo de reparaciones hechas y garantías que vuelven por técnico. Los primeros 7 días del mes muestra el mes anterior.','💬 El mensaje y la página web de «no lo quiero de vuelta» ya no hablan de portes: dicen que el aparato se queda con nosotros.','👤 Al abrir la app en el ordenador pregunta qué operario la usa. Su nombre sale arriba (👤) y en el historial; pulsando ahí se cambia. Cada operario puede tener contraseña opcional: Ajustes → Personal → «🔓 Poner contraseña». Se puede desactivar la pregunta en Ajustes.']],
  ['v54','29/12/2026',['🎁 Aparatos donados: en Usados, botón «Registrar aparato donado». Documento de CESIÓN GRATUITA firmado por quien lo dona (es suyo, lícito, libre de cargas y lo cede gratis). Queda a la venta (REBU con coste 0 €) o, si marcas «Solo para piezas», en Para piezas.','📦 Aparatos sin recoger: en la ficha, cuadro «Sin recoger» con los días desde el aviso, el almacenaje acumulado y los avisos enviados. Botones «📩 Recordatorio de recogida» (desde 15 días) y «⚠️ Aviso final» (desde 60 días, con 15 días para recoger y la opción de contestar «LO CEDO»).','📋 Pendiente → «Avisados sin recoger» dice qué aviso toca a cada uno.']],
  ['v53','29/12/2026',['💬 Presupuesto más claro por WhatsApp: empieza por el nombre del cliente y «Le escribe MASMASTERS Servicio Técnico», con el aparato y el día que lo dejó, para que sepa quién le escribe.','👉 El cliente contesta con una palabra: SÍ (lo reparamos), NO (lo montamos y puede recogerlo) o LLAMADME.','⏱ Plazo para contestar (5 días desde el primer envío, se cambia en Ajustes), separado de la validez del precio (30 días): el mensaje y el PDF dicen «su aparato está abierto esperando su respuesta, contéstenos antes del…».','ℹ️ Nuevo cuadro «No incluido en el presupuesto» para avisos como «la báscula no pesa porque la carcasa está rota»: sale aparte en el mensaje y en el PDF.','📞 Si el cliente no contesta, a los 2 días hábiles el presupuesto sale en 📋 Pendiente → «Llamar hoy», con su teléfono y si ya acabó el plazo.','📌 El resguardo por WhatsApp pide al cliente que guarde el número como MASMASTERS: por ahí le llegará el presupuesto.','📅 Resguardo: la fecha prevista del presupuesto se pone a 5 días hábiles (sin fines de semana ni festivos), el máximo legal; antes eran 5 días naturales y podía caer en domingo. Si el cliente renuncia al presupuesto, el resguardo imprime «Entrega prevista del aparato reparado».','📷 Fotos al cliente: en la ficha, botón «📤 Enviar fotos por WhatsApp». Marca ☑ las que quieras (o ninguna para enviar todas). En el ordenador se descargan y se abre su chat; en el móvil se abre el menú de compartir.','📄 En el presupuesto, casilla «Añadir las fotos al PDF»: el PDF lleva una página más con hasta 6 fotos.']],
  ['v52','28/12/2026',['🗂 Tablero en el ordenador: todas las columnas en una sola fila a lo ancho de la pantalla, sin huecos a los lados; cada columna tiene su propia barra de desplazamiento y las vacías ocupan menos.','🛡 Corregido: lo traído al taller y entregado desde el 28/12/2026 lleva 3 meses de garantía (antes salía con 6 ese día).','🔴 Los botones de borrar y anular (como «Borrar entrada») llevan un contorno rojo más marcado.']],
@@ -1299,6 +1328,7 @@ function vHelp(){
     <li><b>⏳ En almacenaje:</b> avisados hace más de un mes; muestra los días y el importe.</li>
     <li><b>🎁 Donados:</b> los registrados en Usados con «Registrar aparato donado».</li></ul>
     <p><b>Destinos:</b> 🔩 para piezas · 💶 reparar y vender (abre Usados en Modo Dios con los datos ya puestos; si el cliente aceptó por escrito, no hace falta otra firma) · ♻️ reciclaje / punto limpio · ↩️ devuelto al cliente (se marca entregado). Todo queda en «Ya decidido» y se puede deshacer.</p>`)}
+  ${sec('operario','👤 Operario al abrir la app',`<p>En el ordenador, cada vez que se abre la app pregunta <b>quién la está usando</b> (la lista son los operarios de Ajustes → Personal). Su nombre sale arriba (👤 Nombre) y en el historial de cada entrada, y es quien sale por defecto al marcar «Reparado». Para cambiar de operario, pulsa en 👤.</p><p><b>Contraseña opcional:</b> en Ajustes → Personal, botón «🔓 Poner contraseña» de cada persona (mínimo 4 caracteres). Si la tiene, se pide al elegirla. Se guarda cifrada (no se puede leer, solo comprobar). Para quitarla o cambiarla hay que saber la actual.</p><p>En los móviles no se pregunta: cada móvil tiene su dueño. Se puede desactivar con la casilla «Al abrir la app en el ordenador, preguntar qué operario la usa».</p>`)}
   ${sec('tecnicos','🔧 Técnicos e informe mensual',`<p>Al pulsar «✔ Reparado hoy» la app pregunta quién lo ha reparado (la lista son los operarios de Ajustes; sale primero quien usa la app). En la ficha pone «Reparado por…» y se puede cambiar.</p><p>En 🎛 Control → <b>📊 Técnicos</b> está el informe del mes: barras con las reparaciones de cada técnico y las garantías que vuelven (entradas en garantía del mes, contadas para quien hizo la reparación original). Los primeros 7 días del mes enseña el mes anterior, para el cierre.</p>`)}
   ${sec('seguimiento','Seguimiento, aviso y almacenaje',`<ul>
     <li><b>Borrar una entrada:</b> en la ficha, tarjeta «Seguimiento», botón rojo «Borrar entrada» (abajo a la derecha). Pide confirmación, se borra en todos los aparatos y no se puede deshacer. Si ya tiene factura no se puede borrar (hay que conservarla): se anula con una factura rectificativa. Su número no se reutiliza.</li>
@@ -1626,12 +1656,13 @@ function vCfg(){
     ${personal().map(p=>`<div class="sigrow" style="border-top:1px solid var(--line);padding-top:10px">
       <label style="flex:1 1 200px">Nombre<input data-pn="${esc(p.id)}" value="${esc(p.nombre)}"></label>
       ${sigOk(p.firma)?`<img class="sigimg" src="${esc(p.firma.img)}" alt="Firma de ${esc(p.nombre)}">`:'<span class="note">Sin firma</span>'}
-      <button class="btn" data-pfirma="${esc(p.id)}">✍ ${sigOk(p.firma)?'Volver a firmar':'Firmar'}</button><button class="btn d" data-pdel="${esc(p.id)}">Quitar</button></div>`).join('')}
+      <button class="btn" data-pfirma="${esc(p.id)}">✍ ${sigOk(p.firma)?'Volver a firmar':'Firmar'}</button><button class="btn" data-pclave="${esc(p.id)}">${p.pin?'🔒 Contraseña puesta':'🔓 Poner contraseña'}</button><button class="btn d" data-pdel="${esc(p.id)}">Quitar</button></div>`).join('')}
     <div class="bar" style="margin-top:10px"><button class="btn" data-act="pAdd">+ Añadir persona</button></div>
     <div class="bar" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><label style="flex:1 1 240px">Este aparato es de
       <select id="yo"><option value="">— Elegir la persona en cada entrada (ordenador) —</option>${personal().map(p=>`<option value="${esc(p.id)}"${p.id===YO?' selected':''}>${esc(p.nombre||'Sin nombre')}</option>`).join('')}</select></label>
       <button class="btn" data-act="yoSave" style="align-self:flex-end">Guardar</button></div>
-    <p class="note">En cada móvil, elige su dueño: sus entradas y presupuestos saldrán con su nombre y firma. En los ordenadores deja «Elegir en cada entrada».</p></div>`;
+    <p class="note">En cada móvil, elige su dueño: sus entradas y presupuestos saldrán con su nombre y firma. En los ordenadores deja «Elegir en cada entrada».</p>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="pedirOper"${DB.cfg.pedirOperario!==false?' checked':''}> 👤 Al abrir la app en el ordenador, preguntar qué operario la usa (y su contraseña, si tiene)</label></div>`;
   const waCard=`<div class="card"><h3>Móvil del taller: WhatsApp y firmas<button class="hl" data-help="whatsapp" aria-label="Ayuda">?</button></h3>
     ${C('wa_soy','📱 Este aparato es el móvil de WhatsApp del taller',WAT)}
     <p class="note">${DB.cfg.waMovil?'Móvil del taller: <b>'+esc(DB.cfg.waMovil)+'</b>.':'Aún no hay ningún móvil marcado como móvil del taller.'} Desde los demás aparatos se le pueden mandar los PDF y mensajes de WhatsApp (aparecen arriba en «Entradas» para enviarlos con un toque) y las firmas del cliente (se abre solo el panel de firma). Necesita la nube.</p>
@@ -2442,7 +2473,7 @@ document.addEventListener('click',async e=>{
     case'pAdd':{document.querySelectorAll('[data-pn]').forEach(e=>{const p=persona(e.dataset.pn);if(p)p.nombre=e.value.trim()});
       (DB.cfg.personal=personal()).push({id:uid(),nombre:'',firma:null});if(SB)st().cfgDirty=true;await save();render();
       const ins=document.querySelectorAll('[data-pn]');if(ins.length)ins[ins.length-1].focus();break}
-    case'yoSave':YO=V('yo');await idbSet('yo',YO);toast(persona(YO)?'Este aparato es de '+persona(YO).nombre:'En este aparato se elige la persona en cada entrada');render();break;
+    case'yoSave':YO=V('yo');await idbSet('yo',YO);if($('#pedirOper')){DB.cfg.pedirOperario=$('#pedirOper').checked;if(SB)st().cfgDirty=true;await save()}toast(persona(YO)?'Este aparato es de '+persona(YO).nombre:'En este aparato se elige la persona en cada entrada');render();break;
     case'waSave':{const soy=V('wa_soy');WAT=soy;await idbSet('waTaller',soy);if($('#wa_pref')){WAPREF=V('wa_pref');await idbSet('waPref',WAPREF)}if($('#fir_pref')){FIRPREF=V('fir_pref');await idbSet('firPref',FIRPREF)}
       if(soy){if(!DEVN){toast('Pon antes un nombre a este aparato (arriba)');WAT=false;await idbSet('waTaller',false);render();break}DB.cfg.waMovil=DEVN}else if(DB.cfg.waMovil===DEVN)DB.cfg.waMovil='';
       if(SB)st().cfgDirty=true;await save();render();toast('Guardado');break}
@@ -2456,7 +2487,7 @@ document.addEventListener('click',async e=>{
 $('#fs').addEventListener('click',()=>{if(dirty&&fileH)writeFile(true)});
 
 const ponerT=()=>{window.__t={reg:()=>regDoc(),etq:(id,n)=>etqDoc(DB.items.find(i=>i.id===id),n),resgDoc:id=>resgDoc(DB.items.find(i=>i.id===id)),resgCli:id=>resgDocCliente(DB.items.find(i=>i.id===id)),presuDoc:id=>presuDoc(DB.items.find(i=>i.id===id)),cur:()=>cur,db:()=>DB,render:()=>render(),bcSVG,placaSugerir,view:()=>view,garDraft:()=>garDraft,save:()=>save(),today,addD};};
-const arrancar=()=>{ponerT();return load().then(()=>{render();setTimeout(pendAuto,800);abrirPorHash()||setTimeout(abrirPorHash,3000);setTimeout(copiaAuto,1500);diosPintar()}).catch(e=>{if(!/borrado|sin llave/.test(e?.message||''))throw e})};
+const arrancar=()=>{ponerT();return load().then(()=>{render();setTimeout(operarioInicio,300);setTimeout(pendAuto,800);abrirPorHash()||setTimeout(abrirPorHash,3000);setTimeout(copiaAuto,1500);diosPintar()}).catch(e=>{if(!/borrado|sin llave/.test(e?.message||''))throw e})};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',arrancar);else arrancar();
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(e=>console.log(e));
